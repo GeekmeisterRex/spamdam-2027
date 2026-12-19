@@ -56,6 +56,22 @@ final class Message
         return null;
     }
 
+    /**
+     * Every value of a header, unfolded, top to bottom.
+     * @return list<string>
+     */
+    public function headers(string $name): array
+    {
+        $out = [];
+        foreach ($this->headers as $h) {
+            $colon = strpos($h, ':');
+            if ($colon !== false && strcasecmp(rtrim(substr($h, 0, $colon), " \t"), $name) === 0) {
+                $out[] = trim(preg_replace('/\n[ \t]+/', ' ', substr($h, $colon + 1)));
+            }
+        }
+        return $out;
+    }
+
     /** All header fields as received, for the mail log. */
     public function headerBlock(): string
     {

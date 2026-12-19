@@ -33,6 +33,7 @@ Following RFC 3834, a reply goes to the **envelope sender** (never to `From:` or
 
 - there is no envelope sender, or it's `MAILER-DAEMON`/`postmaster`;
 - the message has `Auto-Submitted` (other than `no`), `Precedence: bulk/junk/list`, `List-Id`, `List-Unsubscribe` or `X-Spam-Flag: YES`;
+- the envelope sender isn't verified. Spam usually comes with a forged sender, and replying to it would send unwanted mail to an innocent person (backscatter) and get your server blocklisted. So SpamDam only replies when this server's own checks, in an `Authentication-Results` header with an authserv-id from `mail.authserv_id`, show `spf=pass` for exactly the sender's domain, or `dkim=pass` for the sender's domain or a parent domain of it. Headers with other authserv-ids are ignored, and Postfix deletes forged copies of ours on the way in (see [Installation, step 7](INSTALL.md#7-postfix)). With no checker set up, no replies are sent;
 - that sender already got a reply for that address within `mail.autoreply_interval_days`;
 - the address already sent `mail.autoreply_daily_cap` replies today.
 
@@ -116,7 +117,7 @@ mysqldump --single-transaction --routines spamdam | gzip > /var/backups/spamdam-
 | Web UI shows "Your session expired" on every form | The site must be on HTTPS (the cookie is `Secure`). For local HTTP testing only, set `security.cookie_secure => false`. |
 | Every page returns 404 except `/` | `mod_rewrite` isn't enabled, or `AllowOverride`/`<Directory>` doesn't match the install path. |
 | PHP source is shown, or 503 | PHP-FPM isn't running, or the socket path in the vhost's `SetHandler` doesn't match `/run/php/`. |
-| No "address closed" reply was sent | Look at the log entry's disposition: `discarded-automated`, `discarded-repeat`, `discarded-cap` or `discarded-nosender` say why. |
+| No "address closed" reply was sent | Look at the log entry's disposition: `discarded-automated`, `discarded-unverified`, `discarded-repeat`, `discarded-cap` or `discarded-nosender` say why. For `discarded-unverified`, check that `mail.authserv_id` matches the first word of the message's `Authentication-Results` header and that it shows `spf=pass` or `dkim=pass` for the sender's domain. |
 | Forwarded mail goes to junk | See [Forwarding, DKIM and DMARC](#forwarding-dkim-and-dmarc). |
 | Mail to `address+something@` bounces with `5.1.1 Unknown SpamDam address` | `mail.recipient_delimiter` doesn't match `postconf recipient_delimiter`. |
 | Mail bounces with `5.3.4 Message too big for SpamDam` | Lower Postfix's `message_size_limit` below `mail.max_message_bytes`, or raise the latter. |

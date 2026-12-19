@@ -67,6 +67,7 @@ abstract class DbTestCase extends TestCase
                 'from_address' => 'spamdam@dam.test',
                 'bounce_address' => 'bounces@dam.test',
                 'flare_max_uses' => 2,
+                'authserv_id' => 'mx.dam.test',
             ],
             'security' => ['cookie_secure' => false],
         ];

@@ -8,6 +8,11 @@ See [README](README.md#what-changed-from-003) for the full comparison.
 **Upgrade note:** coming from 0.03, follow [docs/UPGRADING.md](docs/UPGRADING.md#from-spamdam-003-2002).
 The mail system changes from sendmail to Postfix, and address expiry is now enforced.
 
+### Verified senders for "address closed" replies (December 2026)
+
+- Flare-link replies now only go to senders that this server verified with SPF (for the sender's exact domain) or DKIM (for the sender's domain or a parent of it), read from `Authentication-Results` headers with your own authserv-id. Replies to forged senders (backscatter) could get the server blocklisted.
+- **Action needed:** set up OpenDKIM and OpenDMARC (or rspamd), the new `header_checks` file and `mail.authserv_id`, as in [INSTALL.md step 7](docs/INSTALL.md#7-postfix). Until then, no replies are sent; the log shows `discarded-unverified`.
+
 ### Security hardening (December 2026)
 
 - Reserved role names can't be claimed with any `mail.recipient_delimiter` extension (`postmaster-x@` when the delimiter is `-`), not only with `+`.

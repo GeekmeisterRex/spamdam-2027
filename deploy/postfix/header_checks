@@ -1,0 +1,6 @@
+# /etc/postfix/spamdam/header_checks   (no postmap needed for regexp: tables)
+# Deletes Authentication-Results headers that claim to come from this server
+# but arrived with the message. Postfix doesn't apply header_checks to the
+# headers your milters add, so the real ones survive. Use the same name as
+# AuthservID in opendkim.conf / opendmarc.conf and mail.authserv_id in SpamDam.
+/^Authentication-Results:[[:space:]]*mx\.example\.com([[:space:];]|$)/ IGNORE

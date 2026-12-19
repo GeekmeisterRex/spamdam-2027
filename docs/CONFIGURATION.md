@@ -31,6 +31,7 @@ chmod 640 /opt/spamdam/config/spamdam.php
 | `mail.flare_ttl_days` | `7` | How long a flare link works. |
 | `mail.autoreply_daily_cap` | `50` | Most "address closed" replies one address sends per day. |
 | `mail.autoreply_interval_days` | `7` | A given sender gets at most one "address closed" reply per address in this many days. |
+| `mail.authserv_id` | `''` (no replies) | The authserv-id that your SPF/DKIM checker writes in `Authentication-Results` headers, usually the mail server's host name. A list of several is allowed. "Address closed" replies only go to senders that one of these verified with SPF or DKIM; while it is empty, no replies are sent. See [Installation, step 7](INSTALL.md#7-postfix). |
 | `mail.recipient_delimiter` | `+` | Same value as Postfix's `recipient_delimiter`. Mail to `disp1000+shop@` is delivered to `disp1000@` when no address `disp1000+shop@` exists. Set `''` if Postfix has none. |
 | `mail.max_message_bytes` | `31457280` (30 MB) | Larger messages are bounced (`5.3.4`) instead of being forwarded cut short. Keep Postfix's `message_size_limit` below this. |
 | `security.login_max_attempts` | `5` | Failed logins allowed per account in the window (an IP gets four times this). |

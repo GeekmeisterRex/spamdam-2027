@@ -43,6 +43,12 @@ return [
         'autoreply_daily_cap' => 50,
         // Only one "address closed" reply per sender per address in this many days.
         'autoreply_interval_days' => 7,
+        // The authserv-id your SPF/DKIM checker (rspamd, or OpenDKIM + OpenDMARC)
+        // writes in Authentication-Results headers, usually the mail server's
+        // host name (a list is fine too). "Address closed" replies only go to
+        // senders that SPF or DKIM verified there. Empty: no replies are sent.
+        // See docs/INSTALL.md step 7.
+        'authserv_id' => 'mx.example.com',
         // Must match Postfix's recipient_delimiter, so mail to disp1000+shop@
         // reaches disp1000@. Use '' if Postfix has no recipient_delimiter.
         'recipient_delimiter' => '+',

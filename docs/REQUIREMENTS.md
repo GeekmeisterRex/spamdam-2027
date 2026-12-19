@@ -26,6 +26,7 @@ What each one is for is explained in the [README](../README.md#recommended-apach
 - An **MX record** for each disposable domain pointing at this server, and port 25 reachable from the internet.
 - An **SPF record** for each disposable domain that allows this server, e.g. `v=spf1 mx -all`. SpamDam sends forwarded mail with an envelope sender on that domain.
 - Recommended: **DKIM** signing (OpenDKIM) for the disposable domain, and a **DMARC** record.
+- For **"address closed" replies** (Bounce with form): **OpenDKIM** and **OpenDMARC** (or rspamd) as Postfix milters, so SpamDam can check that a sender is real before replying. Without them those addresses drop mail silently. See [INSTALL.md step 7](INSTALL.md#7-postfix).
 - An **A/AAAA record** for the web UI host name (it can be the same name as the mail domain).
 - Outbound port 25 (or a relay host) so Postfix can deliver to users' real inboxes.
 
