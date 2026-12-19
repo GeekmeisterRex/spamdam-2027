@@ -45,14 +45,26 @@ Users whose domain isn't in `domains` are moved to the first configured domain.
 1. **Back up** the old database and mail config:
    ```sh
    mysqldump --single-transaction OLD_DB > spamdam-0.03.sql
-   tar czf spamdam-0.03-etc.tgz /etc/mail /etc/spamdam /etc/aliases* /etc/sudoers.d 2>/dev/null
+   tar czf spamdam-0.03-etc.tgz /etc/mail /etc/spamdam /etc/aliases* /etc/sudoers* /etc/smrsh /usr/local/spamdam 2>/dev/null
    ```
-   Find `OLD_DB` and the old log directory in the old `spamdam.config` (`dbname:` and `logdir:`).
+   Find `OLD_DB` and the old log directory in the old `spamdam.config` (`dbname:` and `logdir:`). With 0.03's default layout it is `/usr/local/spamdam/spamdam-default/spamdam.config`.
 
 2. **Install SpamDam 2027** following [INSTALL.md](INSTALL.md) steps 1 to 5, into a **new, empty** database (e.g. `spamdam`). Leave the old one untouched.
    - Put **every domain the old users had** in `domains` in the config (`SELECT DISTINCT Domain FROM user;` and the domains in `SELECT DispEmail FROM email;`), and later in Postfix's `relay_domains` and `transport`. Otherwise mail to existing addresses on a missing domain will be rejected.
    - Skip INSTALL step 6 (creating an admin). Admins are imported.
    - **Same server as 0.03?** Leave `postfix postfix-mysql` out of the package list in step 1. Installing Postfix removes sendmail, which would stop the old system before you're ready. You install Postfix at cutover (step 6 below).
+   - **Same server, and 0.03 lives in `/usr/local/spamdam`?** That was 0.03's default, and it is also where this version installs, so INSTALL step 2 (`git clone`) fails. Move the old tree aside first and point the running 0.03 at its new place, so mail keeps flowing until cutover:
+     ```sh
+     ls -l /usr/local/spamdam              # spamdam-default should be a relative link (-> spamdam-<version>)
+     mv /usr/local/spamdam /usr/local/spamdam-0.03
+     # Repoint the absolute paths 0.03 set up (use your own paths if you changed them in configure.pl):
+     ln -sfn /usr/local/spamdam-0.03/spamdam-default/scripts/spamdam-mail-filter.pl /etc/smrsh/smrsh-mailfilt
+     ln -sfn /usr/local/spamdam-0.03/spamdam-default/web /var/www/html/spamdam     # /var/www/spamdam on Red Hat
+     sed -i 's#/usr/local/spamdam/#/usr/local/spamdam-0.03/#g' /usr/local/spamdam-0.03/spamdam-default/spamdam.config
+     visudo                                # change the spamdam-update-aliases.pl path the same way
+     grep -rn '/usr/local/spamdam/' /etc/sudoers /etc/sudoers.d /usr/local/spamdam-0.03/spamdam-default/spamdam.config   # prints nothing
+     ```
+     Then send a test message to an existing 0.03 address and create one in the old web UI (that runs the `sudo` alias update) before you go on.
 
 3. **Check for problems** in the old data before importing:
    ```sql
@@ -90,6 +102,8 @@ Users whose domain isn't in `domains` are moved to the first configured domain.
    #  - /etc/smrsh/smrsh-mailfilt
    #  - the spamdam-update-aliases.pl line in /etc/sudoers (or /etc/sudoers.d)
    #  - the /var/www/html/spamdam symlink
+   #  - the old code in /usr/local/spamdam-0.03 (if you moved it in step 2), once you've
+   #    verified the new system and no longer need its spamdam.config
    apt install postfix postfix-mysql     # replaces sendmail
    ```
    Then configure Postfix as in INSTALL step 7 (including the `recipient_delimiter` check) and `systemctl restart postfix`.
@@ -103,7 +117,7 @@ Users whose domain isn't in `domains` are moved to the first configured domain.
 
 ## Between SpamDam 2027 releases
 
-1. Read [CHANGELOG.md](../CHANGELOG.md) for anything marked **Upgrade note**.
+1. Read [CHANGELOG.md](../CHANGELOG.md) for anything marked **Upgrade note** or **Action needed**.
 2. Back up the database (`mysqldump --single-transaction spamdam > spamdam-backup.sql`).
 3. Update the code and dependencies:
    ```sh

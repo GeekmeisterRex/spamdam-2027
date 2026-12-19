@@ -11,7 +11,8 @@ The mail system changes from sendmail to Postfix, and address expiry is now enfo
 ### Install location moved to /usr/local (December 2026)
 
 - The default install directory is now `/usr/local/spamdam` instead of `/opt/spamdam`, in the Apache vhost (`deploy/apache/spamdam.conf`), the Postfix pipe transport (`deploy/postfix/master.cf.snippet`) and all docs.
-- **Action needed** only if you already installed this rewrite under `/opt/spamdam`: move it (`mv /opt/spamdam /usr/local/spamdam`), then update `DocumentRoot` and `<Directory>` in your Apache site, the `argv=` path in Postfix `master.cf`, and the path in `/etc/cron.d/spamdam`. Reload Apache and Postfix.
+- SpamDam 0.03 also defaulted to `/usr/local/spamdam`. Upgrading from it on the same server, move the old tree aside first, as described in [UPGRADING.md step 2](docs/UPGRADING.md#steps).
+- **Action needed** only if you already installed this rewrite under `/opt/spamdam`: move it (`mv /opt/spamdam /usr/local/spamdam`), then update `DocumentRoot` and `<Directory>` in your Apache site, the `argv=` path in Postfix `master.cf`, and the path in `/etc/cron.d/spamdam` (plus `SPAMDAM_CONFIG` or a PHP-FPM pool setting, if you set one to an `/opt` path). `grep -rn /opt/spamdam /etc` finds what's left. Reload Apache, PHP-FPM and Postfix (`postfix reload`).
 
 ### Verified senders for "address closed" replies (December 2026)
 
