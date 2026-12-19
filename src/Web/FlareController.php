@@ -6,9 +6,15 @@ namespace SpamDam\Web;
 use SpamDam\Mail\Composer;
 use SpamDam\Validate;
 
-/** The public form that lets someone get a short message through to a closed address. */
+/**
+ * The public "flare" form. When an address is set to "bounce with form", the
+ * filter bounces mail with a one-time link to this form, so a real person can
+ * still get a short message through to the owner. No login needed: the token
+ * in the link is the permission.
+ */
 final class FlareController extends Controller
 {
+    /** GET /flare?t=token. */
     public function form(): Response
     {
         $token = $this->query('t');
@@ -18,6 +24,7 @@ final class FlareController extends Controller
         return $this->render('flare', ['title' => 'Send a message', 'token' => $token, 'form' => []]);
     }
 
+    /** POST /flare. Checks the form, uses up one use of the token and emails the owner. */
     public function send(): Response
     {
         $token = $this->post('token');
@@ -48,6 +55,8 @@ final class FlareController extends Controller
         if ($errors) {
             return $this->render('flare', ['title' => 'Send a message', 'token' => $token, 'form' => $form, 'errors' => $errors], 422);
         }
+        // Each link works mail.flare_max_uses times. consume() is atomic, so two
+        // submissions at once can't both use the last one.
         $max = (int) $this->app->config->get('mail.flare_max_uses', 3);
         if (!$this->app->flares->consume((int) $row['token_id'], $max)) {
             throw new HttpError(404, 'This link has already been used.');
@@ -56,6 +65,8 @@ final class FlareController extends Controller
             . "SpamDam did not verify the sender address below.\n\n"
             . "From: $sender\n\n"
             . $form['message'] . "\n";
+        // Sent from SpamDam's own address, not the visitor's, so SPF/DMARC pass.
+        // Reply-To lets the owner answer the visitor directly.
         $msg = Composer::text(
             (string) $this->app->config->get('mail.from_address'),
             (string) $this->app->config->get('mail.from_name', 'SpamDam'),
@@ -75,7 +86,11 @@ final class FlareController extends Controller
         return $this->render('message', ['title' => 'Message sent', 'message' => 'Your message was sent. Thank you.']);
     }
 
-    /** @return array<string,mixed>|null */
+    /**
+     * The token row if the link still works: unexpired, uses left, and the
+     * address still set to "bounce with form" and not expired.
+     * @return array<string,mixed>|null
+     */
     private function find(string $token): ?array
     {
         return $this->app->flares->findUsable($token, (int) $this->app->config->get('mail.flare_max_uses', 3));

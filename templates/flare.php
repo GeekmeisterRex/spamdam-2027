@@ -6,6 +6,7 @@
   <label>Your email address <input type="email" name="sender" required value="<?= $e($form['sender'] ?? '') ?>"></label>
   <label>Subject <input name="subject" maxlength="150" required value="<?= $e($form['subject'] ?? '') ?>"></label>
   <label>Message <textarea name="message" rows="10" maxlength="5000" required><?= $e($form['message'] ?? '') ?></textarea></label>
+  <?php /* Honeypot: hidden by CSS (.hp). People leave it empty; bots that fill every field get rejected. */ ?>
   <label class="hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off"></label>
   <button type="submit">Send</button>
 </form>

@@ -13,16 +13,21 @@ use SpamDam\Repo\FlareRepo;
 use SpamDam\Repo\UserRepo;
 use SpamDam\Web\Auth;
 
+// Arguments: a command name, then options in --name=value form only.
 $cmd = $argv[1] ?? 'help';
 $opts = [];
 foreach (array_slice($argv, 2) as $arg) {
     if (!preg_match('/^--([a-z-]+)=(.*)$/s', $arg, $m)) {
         fwrite(STDERR, "spamdam: options look like --name=value, got '$arg'\n");
-        exit(64);
+        exit(64); // EX_USAGE
     }
     $opts[$m[1]] = $m[2];
 }
 
+/**
+ * Reads a line from STDIN without echoing it when STDIN is a terminal (needs
+ * the posix extension). Piped input (e.g. from a script) is read as is.
+ */
 function prompt_hidden(string $label): string
 {
     fwrite(STDERR, $label);
@@ -39,6 +44,7 @@ function prompt_hidden(string $label): string
 
 try {
     switch ($cmd) {
+        // Creates the first administrator after install (or another one later).
         case 'create-admin':
             $config = Config::load();
             $users = new UserRepo(Database::connect($config));
@@ -66,6 +72,7 @@ try {
             echo "Created admin user #$id\n";
             break;
 
+        // One-time import from a SpamDam 0.03 database; see docs/UPGRADING.md.
         case 'migrate-legacy':
             $config = Config::load();
             if (empty($opts['legacy-dsn'])) {
@@ -79,6 +86,8 @@ try {
             }
             break;
 
+        // Daily cron job: applies the retention settings and deletes expired
+        // links and throttling records.
         case 'maintenance':
             $config = Config::load();
             $db = Database::connect($config);
@@ -90,6 +99,7 @@ try {
             (new Auth($db, new UserRepo($db)))->purge();
             $db->exec('DELETE FROM password_resets WHERE expires_at < UTC_TIMESTAMP() - INTERVAL 1 DAY');
             $db->exec('DELETE FROM email_changes WHERE expires_at < UTC_TIMESTAMP() - INTERVAL 1 DAY');
+            // Safety net for databases imported by an older migrate-legacy.
             $wrapped = (new Auth($db, new UserRepo($db)))->wrapRawLegacyHashes();
             echo "Removed $n old log entries\n";
             if ($wrapped > 0) {

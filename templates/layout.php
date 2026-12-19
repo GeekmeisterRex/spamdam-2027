@@ -1,3 +1,9 @@
+<?php
+// Page frame around every web page. Besides the template's own variables it
+// gets $user, $csrf, $flash and $title from App::page(), and $content, the
+// already-escaped HTML of the page template (so it is printed as is).
+// Every other value goes through $e() to escape it.
+?>
 <!doctype html>
 <html lang="en">
 <head>

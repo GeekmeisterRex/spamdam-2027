@@ -6,6 +6,8 @@ declare(strict_types=1);
 
 use SpamDam\Mail\Filter;
 
+// Exit codes from sysexits.h. Postfix's pipe(8) bounces the message on 64 and
+// 65 and keeps it queued for another try on 75. Filter::handle() returns the same set.
 const EX_USAGE = 64;
 const EX_DATAERR = 65;
 const EX_TEMPFAIL = 75;
@@ -21,6 +23,7 @@ try {
     $config = SpamDam\Config::load();
     $db = SpamDam\Database::connect($config, 'db_filter');
     $max = (int) $config->get('mail.max_message_bytes', 30 * 1024 * 1024);
+    // Read one byte past the limit so an oversized message can be detected.
     $raw = (string) stream_get_contents(STDIN, $max + 1);
     if (strlen($raw) > $max) {
         // Never forward a silently truncated copy. Keep Postfix's
@@ -35,6 +38,7 @@ try {
         new SpamDam\Repo\FlareRepo($db),
         new SpamDam\Mail\Sendmail((string) $config->get('mail.sendmail_path', '/usr/sbin/sendmail')),
     );
+    // Forward, bounce or drop the message, as the address is set up to do.
     $code = $filter->handle($argv[1], $argv[2] ?? '', $raw);
     if ($code === Filter::EX_NOUSER) {
         // Postfix shows this text in the bounce.

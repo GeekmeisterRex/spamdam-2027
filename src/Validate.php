@@ -3,22 +3,34 @@ declare(strict_types=1);
 
 namespace SpamDam;
 
+/** Input checks shared by the web UI, the CLI and the mail filter. */
 final class Validate
 {
-    /** A plain addr-spec that is safe to hand to sendmail and to put in headers. */
+    /**
+     * A plain addr-spec that is safe to hand to sendmail and to put in headers.
+     * Returns the trimmed address, or null if it isn't acceptable.
+     */
     public static function email(string $value): ?string
     {
         $value = trim($value);
+        // Reject anything that could break out of a header or an argument list:
+        // line breaks (header injection), angle brackets, commas and semicolons
+        // (extra recipients), quotes and whitespace. 254 is the SMTP path limit.
         if ($value === '' || strlen($value) > 254 || preg_match('/[\r\n<>,;"\s]/', $value)) {
             return null;
         }
+        // A leading "-" would be read as an option by sendmail.
         if (str_starts_with($value, '-')) {
             return null;
         }
         return filter_var($value, FILTER_VALIDATE_EMAIL) !== false ? $value : null;
     }
 
-    /** Local part we allow for disposable addresses. */
+    /**
+     * Local part we allow for disposable addresses: 1 to 64 characters of
+     * a-z, 0-9 and . _ + = -, starting and ending with a letter or digit, with
+     * no "..". Returns it lower-cased, or null.
+     */
     public static function localPart(string $value): ?string
     {
         $value = strtolower(trim($value));
@@ -37,7 +49,11 @@ final class Validate
         'support', 'webmaster',
     ];
 
-    /** True if the local part (or its base before a "+" extension) is reserved. */
+    /**
+     * True if the local part (or its base before a "+" extension) is reserved.
+     * Checking the base too stops "postmaster+x" from being claimed, since
+     * Postfix would deliver it as "postmaster" when recipient_delimiter is "+".
+     */
     public static function isReservedLocalPart(string $local): bool
     {
         $local = strtolower(trim($local));
@@ -64,13 +80,20 @@ final class Validate
         return null;
     }
 
-    /** Single header line: no CR/LF, trimmed, bounded. */
+    /**
+     * Text for a single header line, such as a subject: control characters
+     * (including CR/LF) become spaces, then it is trimmed and cut to $max characters.
+     */
     public static function headerText(string $value, int $max = 200): string
     {
         $value = preg_replace('/[\x00-\x1F\x7F]+/', ' ', $value) ?? '';
         return mb_substr(trim($value), 0, $max);
     }
 
+    /**
+     * A real calendar date in Y-m-d form (rejects 2026-02-30), or null.
+     * The "!" resets unspecified fields so the time doesn't leak into the result.
+     */
     public static function date(string $value): ?string
     {
         $d = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);

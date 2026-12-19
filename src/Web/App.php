@@ -12,7 +12,11 @@ use SpamDam\Repo\DeliveryRepo;
 use SpamDam\Repo\FlareRepo;
 use SpamDam\Repo\UserRepo;
 
-/** Front controller: wires services and dispatches routes. */
+/**
+ * Front controller: creates the shared services once per request, matches the
+ * URL to a controller method, and turns errors into error pages. Controllers
+ * reach the services through the public properties below.
+ */
 final class App
 {
     public readonly PDO $db;
@@ -25,10 +29,14 @@ final class App
     public readonly View $view;
     public readonly Sendmail $sendmail;
 
-    /** @var array<string,mixed>|null */
+    /**
+     * The signed-in user's row, loaded on first use by user() and then cached.
+     * @var array<string,mixed>|null
+     */
     private ?array $currentUser = null;
     private bool $userLoaded = false;
 
+    /** @param PDO|null $db an existing connection (the tests pass one); null connects from the config */
     public function __construct(public readonly Config $config, ?PDO $db = null)
     {
         $this->db = $db ?? Database::connect($config);
@@ -50,6 +58,7 @@ final class App
         $this->sendmail = new Sendmail((string) $config->get('mail.sendmail_path', '/usr/sbin/sendmail'));
     }
 
+    /** Handles the current request from the PHP superglobals and sends the response. */
     public function run(): void
     {
         $this->session->start();
@@ -60,9 +69,12 @@ final class App
         } catch (HttpError $e) {
             $response = new Response($this->page('error', ['title' => 'Error', 'message' => $e->getMessage()]), $e->status);
         } catch (\Throwable $e) {
+            // Unexpected failure: log the details for the admin, show the user a generic page.
             error_log('spamdam: ' . $e);
             $response = new Response($this->page('error', ['title' => 'Error', 'message' => 'Something went wrong.']), 500);
         }
+        // += keeps any header the controller already set. no-store keeps pages
+        // with personal data out of browser and proxy caches.
         $response->headers += [
             'Content-Type' => 'text/html; charset=utf-8',
             'Cache-Control' => 'no-store',
@@ -70,6 +82,10 @@ final class App
         $response->send();
     }
 
+    /**
+     * Finds the route for $method and $path and calls its handler. Numbers
+     * captured by the pattern (\d+) are passed to the handler as int arguments.
+     */
     public function dispatch(string $method, string $path): Response
     {
         $auth = new AuthController($this);
@@ -77,6 +93,8 @@ final class App
         $admin = new AdminController($this);
         $flare = new FlareController($this);
 
+        // [HTTP method, path pattern, handler]. Every state-changing action is a
+        // POST, so the CSRF check below covers all of them.
         $routes = [
             ['GET',  '#^/$#',                         [$addr, 'index']],
             ['GET',  '#^/login$#',                    [$auth, 'loginForm']],
@@ -108,6 +126,8 @@ final class App
             ['POST', '#^/flare$#',                    [$flare, 'send']],
         ];
 
+        // Remembers whether the path exists for another method, to answer 405
+        // instead of 404.
         $pathMatched = false;
         foreach ($routes as [$m, $re, $handler]) {
             if (!preg_match($re, $path, $args)) {
@@ -120,7 +140,7 @@ final class App
             if ($method === 'POST' && !$this->session->checkCsrf($_POST['csrf'] ?? null)) {
                 throw new HttpError(400, 'Your session expired. Go back, reload the page and try again.');
             }
-            array_shift($args);
+            array_shift($args); // drop the full match, keep the captured ids
             try {
                 return $handler(...array_map('intval', $args));
             } catch (RedirectException $r) {
@@ -130,7 +150,11 @@ final class App
         throw new HttpError($pathMatched ? 405 : 404, $pathMatched ? 'Method not allowed.' : 'Page not found.');
     }
 
-    /** @return array<string,mixed>|null */
+    /**
+     * The signed-in user, or null. A session whose session_version no longer
+     * matches the users row (password changed or reset) is logged out here.
+     * @return array<string,mixed>|null
+     */
     public function user(): ?array
     {
         if (!$this->userLoaded) {
@@ -147,13 +171,18 @@ final class App
         return $this->currentUser;
     }
 
+    /** Drops the cached user so the next user() call reads the row again (after login, logout or an edit). */
     public function forgetUser(): void
     {
         $this->userLoaded = false;
         $this->currentUser = null;
     }
 
-    /** @param array<string,mixed> $vars */
+    /**
+     * Renders a full page. Every template also gets the current user, the CSRF
+     * token for its forms, the one-time flash message and a default title.
+     * @param array<string,mixed> $vars
+     */
     public function page(string $template, array $vars = []): string
     {
         return $this->view->render($template, $vars + [
@@ -164,6 +193,7 @@ final class App
         ]);
     }
 
+    /** The client's IP address, used for login throttling and flare rate limits. */
     public function clientIp(): string
     {
         // With mod_remoteip configured, REMOTE_ADDR is already the real client.

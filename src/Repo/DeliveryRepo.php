@@ -5,13 +5,18 @@ namespace SpamDam\Repo;
 
 use PDO;
 
+/** The mail log (table `deliveries`): one row per message, if the address logs. */
 final class DeliveryRepo
 {
     public function __construct(private PDO $db)
     {
     }
 
-    /** @param array<string,mixed> $row */
+    /**
+     * Logs one message. Text fields are cut to their column sizes; headers and
+     * raw_message are null unless the address's logging level keeps them.
+     * @param array<string,mixed> $row
+     */
     public function record(array $row): void
     {
         $this->db->prepare(
@@ -24,7 +29,11 @@ final class DeliveryRepo
         ]);
     }
 
-    /** @return list<array<string,mixed>> */
+    /**
+     * The newest log rows for a user's addresses (or one address), without the
+     * stored headers and message; has_headers/has_raw say whether they exist.
+     * @return list<array<string,mixed>>
+     */
     public function forUser(int $userId, ?int $addressId = null, int $limit = 200): array
     {
         $sql = 'SELECT d.id, d.address_id, d.received_at, d.disposition, d.envelope_sender, d.header_from,
@@ -37,13 +46,17 @@ final class DeliveryRepo
             $sql .= ' AND d.address_id = ?';
             $args[] = $addressId;
         }
+        // LIMIT can't be a bound parameter here; the value is an int clamped to 1-1000.
         $sql .= ' ORDER BY d.received_at DESC, d.id DESC LIMIT ' . max(1, min($limit, 1000));
         $st = $this->db->prepare($sql);
         $st->execute($args);
         return $st->fetchAll();
     }
 
-    /** @return list<array<string,mixed>> */
+    /**
+     * The newest log rows across all users, for the admin log page.
+     * @return list<array<string,mixed>>
+     */
     public function all(int $limit = 500): array
     {
         return $this->db->query(
@@ -54,7 +67,10 @@ final class DeliveryRepo
         )->fetchAll();
     }
 
-    /** @return array<string,mixed>|null */
+    /**
+     * One full log row, only if it is for one of $userId's addresses.
+     * @return array<string,mixed>|null
+     */
     public function findOwned(int $id, int $userId): ?array
     {
         $st = $this->db->prepare(
@@ -65,6 +81,10 @@ final class DeliveryRepo
         return $st->fetch() ?: null;
     }
 
+    /**
+     * Deletes log rows older than $logDays and drops stored messages older than
+     * $rawDays (keeping the row). Returns the number of rows deleted.
+     */
     public function purge(int $logDays, int $rawDays): int
     {
         $n = $this->db->prepare('DELETE FROM deliveries WHERE received_at < UTC_TIMESTAMP() - INTERVAL ? DAY');

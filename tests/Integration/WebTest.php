@@ -60,7 +60,6 @@ final class WebTest extends DbTestCase
         $raw = (string) curl_exec($ch);
         $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $hsize = (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-        curl_close($ch);
         $headers = substr($raw, 0, $hsize);
         preg_match('/^Location:\s*(\S+)/mi', $headers, $m);
         return ['status' => $status, 'body' => substr($raw, $hsize), 'location' => $m[1] ?? null, 'headers' => $headers];

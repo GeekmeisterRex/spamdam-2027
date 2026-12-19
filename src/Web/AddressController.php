@@ -6,8 +6,13 @@ namespace SpamDam\Web;
 use SpamDam\Repo\AddressRepo;
 use SpamDam\Validate;
 
+/**
+ * A user's own disposable addresses (list, create, edit, delete) and their
+ * mail log. Every lookup is limited to the signed-in user's rows.
+ */
 final class AddressController extends Controller
 {
+    /** GET / - the signed-in user's addresses. */
     public function index(): Response
     {
         $user = $this->requireUser();
@@ -17,6 +22,10 @@ final class AddressController extends Controller
         ]);
     }
 
+    /**
+     * GET /addresses/new. Suggests the user's prefix plus the next free number
+     * (e.g. "shop1042"), like SpamDam 0.03 did.
+     */
     public function newForm(): Response
     {
         $user = $this->requireUser();
@@ -32,6 +41,7 @@ final class AddressController extends Controller
         return $this->render('addresses/form', $this->formVars($user, $form, null));
     }
 
+    /** POST /addresses. */
     public function create(): Response
     {
         $user = $this->requireUser();
@@ -43,6 +53,7 @@ final class AddressController extends Controller
         return $this->redirect('/', 'Added ' . $data['address'] . '.');
     }
 
+    /** GET /addresses/{id}/edit. The form edits local part and domain separately. */
     public function editForm(int $id): Response
     {
         $user = $this->requireUser();
@@ -53,10 +64,11 @@ final class AddressController extends Controller
         return $this->render('addresses/form', $this->formVars($user, $row, $id));
     }
 
+    /** POST /addresses/{id}. */
     public function update(int $id): Response
     {
         $user = $this->requireUser();
-        $this->owned($id, $user);
+        $this->owned($id, $user); // 404 unless it's this user's address
         [$data, $errors] = $this->validate($user, $id);
         if ($errors) {
             return $this->render('addresses/form', $this->formVars($user, $data, $id, $errors), 422);
@@ -65,6 +77,7 @@ final class AddressController extends Controller
         return $this->redirect('/', 'Updated ' . $data['address'] . '.');
     }
 
+    /** POST /addresses/{id}/delete. Postfix stops accepting mail for it right away. */
     public function delete(int $id): Response
     {
         $user = $this->requireUser();
@@ -73,6 +86,7 @@ final class AddressController extends Controller
         return $this->redirect('/', 'Deleted ' . $row['address'] . '. Mail to it will now bounce.');
     }
 
+    /** GET /log, optionally ?address={id} to show one address only. */
     public function log(): Response
     {
         $user = $this->requireUser();
@@ -85,6 +99,7 @@ final class AddressController extends Controller
         ]);
     }
 
+    /** GET /log/{id}: one delivery with its stored headers or message, if kept. */
     public function logEntry(int $id): Response
     {
         $user = $this->requireUser();
@@ -96,6 +111,8 @@ final class AddressController extends Controller
     }
 
     /**
+     * The address row if it belongs to $user. Someone else's id gets the same
+     * 404 as a missing one, so ids can't be probed.
      * @param array<string,mixed> $user
      * @return array<string,mixed>
      */
@@ -109,7 +126,10 @@ final class AddressController extends Controller
     }
 
     /**
+     * Reads and checks the address form. Returns the cleaned data (with the
+     * full 'address' added) and a list of error messages, empty when valid.
      * @param array<string,mixed> $user
+     * @param int|null $id the address being edited, so it doesn't clash with itself
      * @return array{0: array<string,mixed>, 1: list<string>}
      */
     private function validate(array $user, ?int $id): array
@@ -154,7 +174,12 @@ final class AddressController extends Controller
         return [$data, $errors];
     }
 
-    /** @param array<string,mixed> $user @return list<string> */
+    /**
+     * Domains the user may create addresses on: all configured domains for
+     * admins, otherwise only the domain set on their account.
+     * @param array<string,mixed> $user
+     * @return list<string>
+     */
     private function allowedDomains(array $user): array
     {
         $domains = $this->app->config->domains();
@@ -168,6 +193,7 @@ final class AddressController extends Controller
     }
 
     /**
+     * Variables for templates/addresses/form.php; $id is null for a new address.
      * @param array<string,mixed> $user
      * @param array<string,mixed> $form
      * @param list<string> $errors

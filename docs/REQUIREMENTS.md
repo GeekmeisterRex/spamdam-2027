@@ -5,8 +5,8 @@
 | Component | Supported | Notes |
 |---|---|---|
 | OS | Any Linux with the packages below | Instructions use Debian 12 / Ubuntu 24.04 paths. |
-| PHP | **8.1 or newer** (tested on 8.3) | CLI for the mail filter and tools, PHP-FPM for the web UI. |
-| PHP extensions | `pdo_mysql`, `mbstring` | `posix` is optional (hides the password prompt in `bin/spamdam create-admin`). `curl` and `pdo_sqlite` are only needed to run the test suite. |
+| PHP | **8.1 or newer** (tested on 8.3 and 8.6; 8.3+ recommended, since 8.1 and 8.2 no longer get security fixes) | CLI for the mail filter and tools, PHP-FPM for the web UI. The test suite (PHPUnit 12) needs PHP 8.3+. |
+| PHP extensions | `pdo_mysql`, `mbstring` (mbregex/Oniguruma not needed; it is deprecated in PHP 8.6) | `posix` is optional (hides the password prompt in `bin/spamdam create-admin`). `curl` and `pdo_sqlite` are only needed to run the test suite. |
 | Composer | 2.x | Installs the autoloader (no runtime libraries are required). |
 | Database | **MySQL 8.0+** or **MariaDB 10.6+** (tested on 10.11) | InnoDB and `utf8mb4`. Uses `ON DUPLICATE KEY UPDATE`, `LAST_INSERT_ID(expr)` and column-level `GRANT`, so other databases are not supported. |
 | MTA | **Postfix 3.x** with the MySQL lookup table (`postfix-mysql` package) | Uses `relay_domains`, `transport_maps`, `proxy:mysql:` and a `pipe(8)` transport. Its `recipient_delimiter` must match `mail.recipient_delimiter`, and its `message_size_limit` should stay below `mail.max_message_bytes` (30 MB). Sendmail/Exim are no longer supported. |

@@ -10,25 +10,33 @@ final class Session
     {
     }
 
+    /**
+     * Starts the session with a hardened cookie and ends it after
+     * $idleMinutes without a request.
+     */
     public function start(): void
     {
         if (session_status() === PHP_SESSION_ACTIVE) {
             return;
         }
+        // Only use_strict_mode is set here. PHP 8.4+ deprecates changing
+        // session.sid_length, session.sid_bits_per_character and
+        // session.use_only_cookies; their defaults (128-bit IDs, cookies only)
+        // are what we want anyway.
         ini_set('session.use_strict_mode', '1');
-        ini_set('session.use_only_cookies', '1');
-        ini_set('session.sid_length', '48');
-        ini_set('session.sid_bits_per_character', '6');
+        // The __Host- prefix makes browsers accept the cookie only over HTTPS,
+        // for this exact host and path "/", so a subdomain can't plant one.
         session_name($this->secure ? '__Host-spamdam' : 'spamdam');
         session_set_cookie_params([
-            'lifetime' => 0,
+            'lifetime' => 0,          // ends when the browser closes
             'path' => '/',
             'secure' => $this->secure,
-            'httponly' => true,
-            'samesite' => 'Lax',
+            'httponly' => true,       // not readable from JavaScript
+            'samesite' => 'Lax',      // not sent on cross-site POSTs
         ]);
         session_start();
 
+        // Idle timeout: clear the old data and switch to a new session ID.
         $now = time();
         if (isset($_SESSION['last_seen']) && $now - $_SESSION['last_seen'] > $this->idleMinutes * 60) {
             $_SESSION = [];
@@ -37,6 +45,7 @@ final class Session
         $_SESSION['last_seen'] = $now;
     }
 
+    /** The signed-in user's id, or null when nobody is logged in. */
     public function userId(): ?int
     {
         return isset($_SESSION['uid']) ? (int) $_SESSION['uid'] : null;
@@ -48,18 +57,27 @@ final class Session
         return isset($_SESSION['sv']) ? (int) $_SESSION['sv'] : null;
     }
 
+    /**
+     * Marks the session as logged in. A new session ID is issued first, so an
+     * ID an attacker knew before login is useless afterwards (session fixation).
+     */
     public function login(int $userId, int $sessionVersion = 0): void
     {
         session_regenerate_id(true);
         $_SESSION = ['uid' => $userId, 'sv' => $sessionVersion, 'last_seen' => time()];
     }
 
+    /** Clears everything, including the CSRF token, and issues a new session ID. */
     public function logout(): void
     {
         $_SESSION = [];
         session_regenerate_id(true);
     }
 
+    /**
+     * The per-session token every form posts back as "csrf". Another site can't
+     * read it, so it can't forge a valid POST on the user's behalf.
+     */
     public function csrfToken(): string
     {
         if (empty($_SESSION['csrf'])) {
@@ -68,11 +86,16 @@ final class Session
         return $_SESSION['csrf'];
     }
 
+    /** Constant-time comparison of a posted token with the session's. */
     public function checkCsrf(?string $token): bool
     {
         return is_string($token) && !empty($_SESSION['csrf']) && hash_equals($_SESSION['csrf'], $token);
     }
 
+    /**
+     * One-time message for the next page. With an argument it stores the
+     * message; without, it returns the stored message (or null) and clears it.
+     */
     public function flash(?string $message = null): ?string
     {
         if ($message !== null) {

@@ -5,6 +5,7 @@ namespace SpamDam\Repo;
 
 use PDO;
 
+/** User accounts (table `users`). */
 final class UserRepo
 {
     public function __construct(private PDO $db)
@@ -19,7 +20,10 @@ final class UserRepo
         return $st->fetch() ?: null;
     }
 
-    /** @return array<string,mixed>|null */
+    /**
+     * A user by email address or username, whichever was typed at login.
+     * @return array<string,mixed>|null
+     */
     public function findByLogin(string $login): ?array
     {
         $st = $this->db->prepare('SELECT * FROM users WHERE email = ? OR username = ? LIMIT 1');
@@ -35,7 +39,10 @@ final class UserRepo
         return $st->fetch() ?: null;
     }
 
-    /** @return list<array<string,mixed>> */
+    /**
+     * Every user with the number of addresses they have, for the admin list.
+     * @return list<array<string,mixed>>
+     */
     public function all(): array
     {
         return $this->db->query(
@@ -44,7 +51,10 @@ final class UserRepo
         )->fetchAll();
     }
 
-    /** @param array<string,mixed> $data */
+    /**
+     * Creates a user from validated data and hashes the password. Returns the new id.
+     * @param array<string,mixed> $data
+     */
     public function create(array $data, string $password): int
     {
         $st = $this->db->prepare(
@@ -59,7 +69,11 @@ final class UserRepo
         return (int) $this->db->lastInsertId();
     }
 
-    /** @param array<string,mixed> $data */
+    /**
+     * Updates only the columns present in $data. Column names come from the
+     * $allowed list, never from the input, so they are safe to put in the SQL.
+     * @param array<string,mixed> $data
+     */
     public function update(int $id, array $data): void
     {
         $allowed = ['username', 'email', 'first_name', 'last_name', 'prefix', 'domain', 'is_admin'];
@@ -87,6 +101,10 @@ final class UserRepo
         $this->setPasswordHash($id, password_hash($password, PASSWORD_DEFAULT), $endSessions);
     }
 
+    /**
+     * Stores an already-built hash, e.g. a wrapped legacy MD5 hash.
+     * session_version + 1 makes App::user() log out every existing session.
+     */
     public function setPasswordHash(int $id, string $hash, bool $endSessions = true): void
     {
         $sql = $endSessions
@@ -95,11 +113,13 @@ final class UserRepo
         $this->db->prepare($sql)->execute([$hash, $id]);
     }
 
+    /** Deletes the user; their addresses, logs and links go with them (ON DELETE CASCADE). */
     public function delete(int $id): void
     {
         $this->db->prepare('DELETE FROM users WHERE id = ?')->execute([$id]);
     }
 
+    /** Number of administrator accounts. */
     public function countAdmins(): int
     {
         return (int) $this->db->query('SELECT COUNT(*) FROM users WHERE is_admin = 1')->fetchColumn();
