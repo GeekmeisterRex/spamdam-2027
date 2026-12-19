@@ -9,7 +9,10 @@ use SpamDam\Validate;
 final class Composer
 {
     /**
-     * @param array<string,string> $extraHeaders
+     * A complete UTF-8 plain-text message (headers and quoted-printable body)
+     * ready for Sendmail::send(). Every header value is cleaned of line breaks
+     * first, so user input can't add headers.
+     * @param array<string,string> $extraHeaders e.g. Reply-To, Auto-Submitted
      */
     public static function text(string $from, string $fromName, string $to, string $subject, string $body, array $extraHeaders = []): string
     {
@@ -30,15 +33,19 @@ final class Composer
         foreach ($headers as $k => $v) {
             $out .= "$k: $v\n";
         }
+        // Quoted-printable needs CRLF line ends while encoding; the message is
+        // then handed to sendmail with plain LF, which Postfix expects.
         $qp = str_replace("\r\n", "\n", quoted_printable_encode(str_replace("\n", "\r\n", $body)));
         return $out . "\n" . $qp . "\n";
     }
 
+    /** RFC 2047-encodes header text only when it has characters outside printable ASCII. */
     public static function encode(string $text): string
     {
         return preg_match('/[^\x20-\x7E]/', $text) ? mb_encode_mimeheader($text, 'UTF-8', 'Q') : $text;
     }
 
+    /** "Display Name <address>", with the name quoted or encoded as needed. */
     private static function mailbox(string $name, string $address): string
     {
         $name = Validate::headerText($name, 64);
@@ -49,6 +56,7 @@ final class Composer
         return "$name <$address>";
     }
 
+    /** Domain part of an address, used to make the Message-ID globally unique. */
     private static function domainOf(string $address): string
     {
         $at = strrpos($address, '@');

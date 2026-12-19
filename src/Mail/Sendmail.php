@@ -21,6 +21,9 @@ class Sendmail
      */
     public function send(array $recipients, string $envelopeFrom, string $message): bool
     {
+        // -i: a line with a single "." doesn't end the message.
+        // -f: envelope sender ("<>" is the null sender, used for autoreplies).
+        // --: everything after it is a recipient, never an option.
         $args = [$this->path, '-i', '-f', $envelopeFrom === '' ? '<>' : $this->checked($envelopeFrom), '--'];
         foreach ($recipients as $r) {
             $args[] = $this->checked($r);
@@ -29,6 +32,8 @@ class Sendmail
         if (!is_resource($proc)) {
             return false;
         }
+        // Write the message, then read both output pipes so sendmail can't
+        // block on a full pipe before it exits.
         fwrite($pipes[0], $message);
         fclose($pipes[0]);
         stream_get_contents($pipes[1]);
@@ -42,6 +47,7 @@ class Sendmail
         return $code === 0;
     }
 
+    /** Validates an address before it goes on the command line, as a second line of defence. */
     private function checked(string $address): string
     {
         $ok = Validate::email($address);

@@ -19,6 +19,10 @@ final class Filter
     public const EX_NOUSER = 67;
     public const EX_TEMPFAIL = 75;
 
+    /**
+     * What happened to the last message handled ('forwarded', 'flare-offered',
+     * 'discarded-expired', ...). The same value goes into deliveries.disposition.
+     */
     public string $lastDisposition = '';
 
     public function __construct(
@@ -31,6 +35,12 @@ final class Filter
     ) {
     }
 
+    /**
+     * Handles one message for one recipient.
+     * @param string $recipient the SpamDam address Postfix is delivering to
+     * @param string $sender the envelope sender ('' for bounces)
+     * @param string $raw the whole message as received
+     */
     public function handle(string $recipient, string $sender, string $raw): int
     {
         $recipient = strtolower(trim($recipient));
@@ -42,6 +52,7 @@ final class Filter
 
         $message = Message::parse($raw);
         $today = ($this->now ?? new \DateTimeImmutable('now', new \DateTimeZone('UTC')))->format('Y-m-d');
+        // An expired address behaves like a disabled one, whatever its state says.
         $state = $row['state'];
         if ($row['expires_on'] !== null && $row['expires_on'] < $today) {
             $state = 'disabled';
@@ -49,14 +60,19 @@ final class Filter
 
         switch ($state) {
             case 'active':
+                // Forward to the owner. If sendmail fails, Postfix keeps the
+                // message and retries later.
                 $ok = $this->forward($row, $sender, $message);
                 $disposition = $ok ? 'forwarded' : 'tempfail';
                 break;
             case 'webform':
+                // Drop the message, but tell the sender how to reach the owner.
                 $disposition = $this->offerFlare($row, $sender, $message);
                 $ok = true;
                 break;
             default:
+                // Disabled or expired: accept and drop silently. Postfix only
+                // passes known addresses to us, and a bounce here would be backscatter.
                 $disposition = 'discarded' . ($state !== $row['state'] ? '-expired' : '');
                 $ok = true;
         }
@@ -98,7 +114,12 @@ final class Filter
         return $this->addresses->findForDelivery(substr($local, 0, $cut) . $domain);
     }
 
-    /** @param array<string,mixed> $row */
+    /**
+     * Sends the message on to the owner's real address, marked with
+     * X-SpamDam-* headers and, if configured, a subject tag and a footer.
+     * Returns false when sendmail fails.
+     * @param array<string,mixed> $row
+     */
     private function forward(array $row, string $sender, Message $message): bool
     {
         $address = $row['address'];
@@ -120,6 +141,8 @@ final class Filter
             }
             $out = $out->withFooter($footer);
         }
+        // The envelope sender is SpamDam's bounce address, not the original
+        // sender, so SPF passes and delivery failures come back to the admin.
         return $this->sendmail->send(
             [$row['owner_email']],
             (string) $this->config->get('mail.bounce_address'),
@@ -127,7 +150,13 @@ final class Filter
         );
     }
 
-    /** @param array<string,mixed> $row */
+    /**
+     * For a "bounce with form" address: drops the message and, at most once
+     * per sender every autoreply_interval_days, emails the sender a link to
+     * the flare form. Senders that can't or shouldn't get a reply (bounces,
+     * mailing lists, spam, too many today) are skipped. Returns the disposition.
+     * @param array<string,mixed> $row
+     */
     private function offerFlare(array $row, string $sender, Message $message): string
     {
         $sender = trim($sender);
@@ -150,6 +179,7 @@ final class Filter
         $token = $this->flares->issue((int) $row['id'], $ttl);
         $url = $this->config->baseUrl() . '/flare?t=' . rawurlencode($token);
 
+        // Quote a few headers so the sender knows which message this is about.
         $summary = [];
         foreach (['From', 'To', 'Subject', 'Date'] as $h) {
             $v = $message->header($h);
@@ -168,6 +198,7 @@ final class Filter
             . "Sorry for the inconvenience.\n";
 
         $extra = ['Auto-Submitted' => 'auto-replied', 'X-SpamDam-Address' => $row['address']];
+        // Thread the reply under the original, if its Message-ID looks sane.
         $msgId = $message->header('Message-ID');
         if ($msgId !== null && preg_match('/^<[^<>\s]+>$/', $msgId)) {
             $extra['In-Reply-To'] = $msgId;
@@ -185,6 +216,10 @@ final class Filter
         return $this->sendmail->send([$sender], '', $reply) ? 'flare-offered' : 'flare-failed';
     }
 
+    /**
+     * True for mail that must not get an autoreply (RFC 3834): other
+     * autoreplies, bulk and mailing list mail, and mail flagged as spam.
+     */
     private function isAutomated(Message $m): bool
     {
         $auto = $m->header('Auto-Submitted');
@@ -201,7 +236,12 @@ final class Filter
         return strtoupper((string) $m->header('X-Spam-Flag')) === 'YES';
     }
 
-    /** @param array<string,mixed> $row */
+    /**
+     * Writes the mail log row, keeping as much as the address's logging level
+     * allows. With 'spool', messages over retention.raw_message_max_bytes are
+     * logged without their content and marked '-toobig'.
+     * @param array<string,mixed> $row
+     */
     private function log(array $row, string $disposition, string $sender, Message $message, string $raw): void
     {
         if ($row['logging'] === 'none') {

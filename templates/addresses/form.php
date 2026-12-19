@@ -1,3 +1,7 @@
+<?php
+// Shared by "New address" ($id === null) and "Edit address". Field values come
+// back in $form after a failed submit, so the user doesn't lose their input.
+?>
 <h1><?= $e($title) ?></h1>
 <form method="post" action="<?= $id === null ? '/addresses' : '/addresses/' . (int) $id ?>" class="card">
   <input type="hidden" name="csrf" value="<?= $e($csrf) ?>">

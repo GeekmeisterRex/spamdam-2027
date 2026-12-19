@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 namespace SpamDam;
 
+/**
+ * Read-only access to config/spamdam.php, a PHP file that returns a nested
+ * array (see config/spamdam.example.php for every key and its default).
+ */
 final class Config
 {
     /** @param array<string,mixed> $values */
@@ -10,6 +14,10 @@ final class Config
     {
     }
 
+    /**
+     * Loads the config from $path, else from the SPAMDAM_CONFIG environment
+     * variable (the tests use this), else from config/spamdam.php.
+     */
     public static function load(?string $path = null): self
     {
         $path ??= getenv('SPAMDAM_CONFIG') ?: dirname(__DIR__) . '/config/spamdam.php';
@@ -23,7 +31,10 @@ final class Config
         return new self($values);
     }
 
-    /** Dotted lookup, e.g. get('mail.sendmail_path'). */
+    /**
+     * Dotted lookup, e.g. get('mail.sendmail_path') reads $values['mail']['sendmail_path'].
+     * Returns $default when any part of the path is missing.
+     */
     public function get(string $key, mixed $default = null): mixed
     {
         $node = $this->values;
@@ -36,12 +47,16 @@ final class Config
         return $node;
     }
 
+    /** The public URL of the web UI, without a trailing slash, for links in emails. */
     public function baseUrl(): string
     {
         return rtrim((string) $this->get('base_url', ''), '/');
     }
 
-    /** @return list<string> */
+    /**
+     * The domains SpamDam hands out addresses on, lower-cased.
+     * @return list<string>
+     */
     public function domains(): array
     {
         return array_values(array_map('strtolower', (array) $this->get('domains', [])));

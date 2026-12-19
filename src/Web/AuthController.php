@@ -7,8 +7,13 @@ use SpamDam\Mail\Composer;
 use SpamDam\Tokens;
 use SpamDam\Validate;
 
+/**
+ * Logging in and out, password reset by email, and the "My account" page
+ * (name, password, and forwarding address with email confirmation).
+ */
 final class AuthController extends Controller
 {
+    /** GET /login. Signed-in users go straight to their addresses. */
     public function loginForm(): Response
     {
         if ($this->app->user() !== null) {
@@ -17,11 +22,14 @@ final class AuthController extends Controller
         return $this->render('login', ['title' => 'Log in']);
     }
 
+    /** POST /login. On success starts the session and goes to the address list. */
     public function login(): Response
     {
         $login = $this->post('login');
         $user = $this->app->auth->attempt($login, (string) ($_POST['password'] ?? ''), $this->app->clientIp());
         if ($user === null) {
+            // The same message for an unknown login and a wrong password, so the
+            // form can't be used to find out which accounts exist.
             $msg = $this->app->auth->isThrottled($login, $this->app->clientIp())
                 ? 'Too many failed attempts. Wait a few minutes and try again.'
                 : 'That email/username and password did not match.';
@@ -32,6 +40,7 @@ final class AuthController extends Controller
         return $this->redirect('/');
     }
 
+    /** POST /logout (a POST so other sites can't log users out with a link). */
     public function logout(): Response
     {
         $this->app->session->logout();
@@ -44,6 +53,10 @@ final class AuthController extends Controller
         return $this->render('forgot', ['title' => 'Reset password']);
     }
 
+    /**
+     * POST /forgot. Emails a one-hour reset link if the address belongs to an
+     * account. The reply is the same either way, so it doesn't reveal accounts.
+     */
     public function forgot(): Response
     {
         $email = Validate::email($this->post('email'));
@@ -57,6 +70,7 @@ final class AuthController extends Controller
 
         $user = $this->app->users->findByEmail($email);
         if ($user !== null) {
+            // Only the token's hash is stored; the token itself is only in the email.
             $token = Tokens::generate();
             $this->app->db->prepare(
                 'INSERT INTO password_resets (user_id, token_hash, expires_at) VALUES (?, ?, UTC_TIMESTAMP() + INTERVAL 1 HOUR)'
@@ -78,6 +92,7 @@ final class AuthController extends Controller
         return $this->redirect('/login', $done);
     }
 
+    /** GET /reset?t=token, the link from the reset email. */
     public function resetForm(): Response
     {
         $token = $this->query('t');
@@ -87,6 +102,7 @@ final class AuthController extends Controller
         return $this->render('reset', ['title' => 'Choose a new password', 'token' => $token]);
     }
 
+    /** POST /reset. Sets the new password and uses up every open reset link for the user. */
     public function reset(): Response
     {
         $token = $this->post('token');
@@ -112,12 +128,18 @@ final class AuthController extends Controller
         return $this->redirect('/login', 'Password changed. You can log in now.');
     }
 
+    /** GET /account. */
     public function accountForm(): Response
     {
         $user = $this->requireUser();
         return $this->render('account', ['title' => 'My account', 'form' => $user]);
     }
 
+    /**
+     * POST /account. Name changes apply at once. A new password or email
+     * address needs the current password, and a new email address only takes
+     * effect after it is confirmed from that inbox (see confirmEmail()).
+     */
     public function account(): Response
     {
         $user = $this->requireUser();
@@ -156,7 +178,8 @@ final class AuthController extends Controller
             $done .= " To finish changing your forwarding address, open the link we sent to $email. It works for 24 hours.";
         }
         if ($newPass !== '') {
-            // Ends every other session; keep this one.
+            // setPassword() bumps session_version, which ends every other session.
+            // Log this one in again with the new version so it stays signed in.
             $this->app->users->setPassword((int) $user['id'], $newPass);
             $fresh = $this->app->users->find((int) $user['id']);
             $this->app->session->login((int) $user['id'], (int) ($fresh['session_version'] ?? 0));
@@ -165,6 +188,7 @@ final class AuthController extends Controller
         return $this->redirect('/account', $done);
     }
 
+    /** GET /account/confirm-email?t=token, the link from the confirmation email. */
     public function confirmEmailForm(): Response
     {
         $token = $this->query('t');
@@ -176,14 +200,17 @@ final class AuthController extends Controller
         return $this->render('confirm_email', ['title' => 'Confirm your new address', 'token' => $token, 'email' => $row['new_email']]);
     }
 
+    /** POST /account/confirm-email. Makes the confirmed address the user's forwarding address. */
     public function confirmEmail(): Response
     {
         $row = $this->findEmailChange($this->post('token'));
         if ($row === null) {
             throw new HttpError(400, 'This confirmation link is invalid, has expired or was already used.');
         }
+        // Use up this link and any other pending ones for the user.
         $this->app->db->prepare('UPDATE email_changes SET used_at = UTC_TIMESTAMP() WHERE user_id = ? AND used_at IS NULL')
             ->execute([(int) $row['user_id']]);
+        // Email addresses are unique per account; check again, as time has passed since the request.
         $other = $this->app->users->findByEmail((string) $row['new_email']);
         if ($other !== null && (int) $other['id'] !== (int) $row['user_id']) {
             throw new HttpError(409, 'Another account started using that address in the meantime.');
@@ -193,7 +220,11 @@ final class AuthController extends Controller
             'message' => 'Mail to your SpamDam addresses now goes to ' . $row['new_email'] . '.']);
     }
 
-    /** @param array<string,mixed> $user */
+    /**
+     * Emails a 24-hour confirmation link to the new address. Only the newest
+     * request counts: older pending links are used up first.
+     * @param array<string,mixed> $user
+     */
     private function sendEmailConfirmation(array $user, string $email): void
     {
         $token = Tokens::generate();
@@ -217,7 +248,11 @@ final class AuthController extends Controller
         $this->app->sendmail->send([$email], (string) $this->app->config->get('mail.bounce_address'), $msg);
     }
 
-    /** @return array<string,mixed>|null */
+    /**
+     * The pending, unexpired email_changes row for a token, or null.
+     * Tokens are 43 characters; anything far longer is rejected before hashing.
+     * @return array<string,mixed>|null
+     */
     private function findEmailChange(string $token): ?array
     {
         if ($token === '' || strlen($token) > 128) {
@@ -230,6 +265,11 @@ final class AuthController extends Controller
         return $st->fetch() ?: null;
     }
 
+    /**
+     * Why a new password can't be used, or null if it's fine. Also used by the
+     * admin user pages. The upper limit stops very
+     * long inputs from tying up the server; bcrypt only uses the first 72 bytes.
+     */
     public static function passwordProblem(string $p, string $confirm): ?string
     {
         if (mb_strlen($p) < 10) {
@@ -244,7 +284,10 @@ final class AuthController extends Controller
         return null;
     }
 
-    /** @return array<string,mixed>|null */
+    /**
+     * The unused, unexpired password_resets row for a token, or null.
+     * @return array<string,mixed>|null
+     */
     private function findReset(string $token): ?array
     {
         if ($token === '' || strlen($token) > 128) {

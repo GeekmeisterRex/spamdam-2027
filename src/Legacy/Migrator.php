@@ -23,13 +23,18 @@ final class Migrator
         $this->domains = array_values(array_map('strtolower', $domains));
     }
 
-    /** @return list<string> */
+    /**
+     * Runs the whole copy in one transaction: on any error nothing is written.
+     * Returns report lines: counts first, then every skipped or changed row.
+     * @return list<string>
+     */
     public function run(): array
     {
         $report = [];
         $problems = [];
         $this->new->beginTransaction();
         try {
+            // 0.03 kept admin rights in a separate table: Userid => 'true'/'false'.
             $admins = [];
             foreach ($this->old->query('SELECT Userid, Admin FROM rights') as $r) {
                 $admins[(int) $r['Userid']] = $r['Admin'] === 'true';
@@ -66,6 +71,8 @@ final class Migrator
                 $seenNames[$name] = true;
                 $seenEmails[strtolower($email)] = true;
 
+                // "!" can never match a password, so a user without a usable
+                // old hash has to use "Forgot password" to get in.
                 $hash = preg_match('/^[0-9a-f]{32}$/i', (string) $u['Pass']) ? Auth::wrapLegacyMd5((string) $u['Pass']) : '!';
                 $prefix = strtolower((string) $u['Prefix']);
                 if (!preg_match('/^[a-z][a-z0-9]{0,31}$/', $prefix)) {
@@ -84,6 +91,7 @@ final class Migrator
             }
             $report[] = 'Users: ' . count($userMap);
 
+            // Old address id => new address id, for copying the stats below.
             $addrMap = [];
             $skipped = 0;
             $seenAddr = [];
@@ -116,6 +124,7 @@ final class Migrator
                     continue;
                 }
                 $seenAddr[$address] = true;
+                // 0.03 "Active" column: true = forward, false = off, webform = flare form.
                 $state = ['true' => 'active', 'false' => 'disabled', 'webform' => 'webform'][$a['Active']] ?? 'active';
                 $logging = in_array($a['Logging'], AddressRepo::LOGGING, true) ? $a['Logging'] : 'stats';
                 $insAddr->execute([
@@ -140,6 +149,7 @@ final class Migrator
             }
             $report[] = "Stats rows: $n";
 
+            // Keep numbering new addresses after the old ones (never go backwards).
             $counter = $this->old->query("SELECT Emailnum FROM counter WHERE Id = '1'")->fetchColumn();
             if ($counter !== false) {
                 $this->new->prepare("UPDATE counters SET value = GREATEST(value, ?) WHERE name = 'address'")
@@ -155,7 +165,10 @@ final class Migrator
         return array_merge($report, $problems);
     }
 
-    /** Old UI stored "m/d/Y" or "0" for never. */
+    /**
+     * Converts a 0.03 expiry date to Y-m-d, or null for "never". The old UI
+     * stored "m/d/Y" or "0"; some rows have Y-m-d or "0000-00-00".
+     */
     public static function legacyDate(string $v): ?string
     {
         if (preg_match('#^(\d{1,2})/(\d{1,2})/(\d{4})$#', trim($v), $m) && checkdate((int) $m[1], (int) $m[2], (int) $m[3])) {

@@ -5,9 +5,23 @@ namespace SpamDam\Repo;
 
 use PDO;
 
+/** Disposable addresses (table `addresses`) and their daily hit counts. */
 final class AddressRepo
 {
+    /**
+     * What happens to mail for an address:
+     * active   - forward to the owner's email address
+     * disabled - accept and drop silently (expired addresses do the same)
+     * webform  - bounce, with a link to the flare form (see FlareController)
+     */
     public const STATES = ['active', 'disabled', 'webform'];
+    /**
+     * How much of each message is kept in the mail log:
+     * none    - nothing, not even a log row
+     * stats   - sender, subject and outcome
+     * headers - also the full header block
+     * spool   - also the whole message (trimmed after retention.raw_message_days)
+     */
     public const LOGGING = ['none', 'stats', 'headers', 'spool'];
 
     public function __construct(private PDO $db)
@@ -29,7 +43,10 @@ final class AddressRepo
         return $st->fetch() ?: null;
     }
 
-    /** @return array<string,mixed>|null */
+    /**
+     * Any address by id, whoever owns it. Web pages use findOwned() instead.
+     * @return array<string,mixed>|null
+     */
     public function find(int $id): ?array
     {
         $st = $this->db->prepare('SELECT * FROM addresses WHERE id = ?');
@@ -37,7 +54,10 @@ final class AddressRepo
         return $st->fetch() ?: null;
     }
 
-    /** Only returns the row when it belongs to $userId. @return array<string,mixed>|null */
+    /**
+     * Only returns the row when it belongs to $userId.
+     * @return array<string,mixed>|null
+     */
     public function findOwned(int $id, int $userId): ?array
     {
         $st = $this->db->prepare('SELECT * FROM addresses WHERE id = ? AND user_id = ?');
@@ -45,6 +65,7 @@ final class AddressRepo
         return $st->fetch() ?: null;
     }
 
+    /** True if any user already has this address. */
     public function exists(string $address): bool
     {
         $st = $this->db->prepare('SELECT 1 FROM addresses WHERE address = ?');
@@ -52,7 +73,11 @@ final class AddressRepo
         return (bool) $st->fetchColumn();
     }
 
-    /** @return list<array<string,mixed>> */
+    /**
+     * The user's addresses, most recently changed first, each with its total
+     * hit count and the last day it got mail.
+     * @return list<array<string,mixed>>
+     */
     public function listForUser(int $userId): array
     {
         $st = $this->db->prepare(
@@ -66,14 +91,23 @@ final class AddressRepo
         return $st->fetchAll();
     }
 
-    /** Atomically reserve the next number for generated addresses. */
+    /**
+     * Atomically reserve the next number for generated addresses.
+     * LAST_INSERT_ID(expr) stores the new value for this connection only, so
+     * two requests at once still get different numbers. Returns the value
+     * before the increment.
+     */
     public function nextNumber(): int
     {
         $this->db->exec("UPDATE counters SET value = LAST_INSERT_ID(value + 1) WHERE name = 'address'");
         return (int) $this->db->query('SELECT LAST_INSERT_ID()')->fetchColumn() - 1;
     }
 
-    /** @param array<string,mixed> $data */
+    /**
+     * Inserts a validated address (see AddressController::validate()); an empty
+     * expires_on means it never expires. Returns the new id.
+     * @param array<string,mixed> $data
+     */
     public function create(int $userId, array $data): int
     {
         $st = $this->db->prepare(
@@ -87,7 +121,10 @@ final class AddressRepo
         return (int) $this->db->lastInsertId();
     }
 
-    /** @param array<string,mixed> $data */
+    /**
+     * Updates an address; the user_id condition means nobody can edit another user's row.
+     * @param array<string,mixed> $data
+     */
     public function update(int $id, int $userId, array $data): void
     {
         $st = $this->db->prepare(
@@ -100,6 +137,7 @@ final class AddressRepo
         ]);
     }
 
+    /** Deletes the user's address and, through the foreign keys, its log and stats. */
     public function delete(int $id, int $userId): bool
     {
         $st = $this->db->prepare('DELETE FROM addresses WHERE id = ? AND user_id = ?');
@@ -107,6 +145,7 @@ final class AddressRepo
         return $st->rowCount() > 0;
     }
 
+    /** Adds one to the address's counter for $day (Y-m-d), creating the row if needed. */
     public function recordHit(int $addressId, string $day): void
     {
         $this->db->prepare(

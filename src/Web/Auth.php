@@ -17,6 +17,11 @@ final class Auth
     ) {
     }
 
+    /**
+     * True when there were too many failed logins in the last $windowMinutes:
+     * $maxAttempts for this login name, or four times that from this IP
+     * (so one address can't try many accounts).
+     */
     public function isThrottled(string $login, string $ip): bool
     {
         $st = $this->db->prepare(
@@ -29,7 +34,11 @@ final class Auth
         return $byLogin >= $this->maxAttempts || $byIp >= $this->maxAttempts * 4;
     }
 
-    /** @return array<string,mixed>|null the user on success */
+    /**
+     * Checks a login (user name or email) and password. Each failure is
+     * recorded for throttling; a success clears that login's failures.
+     * @return array<string,mixed>|null the user on success
+     */
     public function attempt(string $login, string $password, string $ip): ?array
     {
         $login = trim($login);
@@ -68,10 +77,16 @@ final class Auth
         return self::LEGACY_WRAPPED . password_hash(strtolower($md5Hex), PASSWORD_DEFAULT);
     }
 
+    /** Prefix for bcrypt(md5(password)), written by migrate-legacy. */
     public const LEGACY_WRAPPED = 'legacy-md5-bcrypt:';
+    /** Prefix for a bare MD5 hex hash, written by early versions of migrate-legacy. */
     private const LEGACY_RAW = 'legacy-md5:';
 
-    /** @param array<string,mixed> $user */
+    /**
+     * Checks $password against the user's stored hash, and stores a fresh
+     * bcrypt hash when the old one is a legacy MD5 or uses an outdated cost.
+     * @param array<string,mixed> $user
+     */
     public function verify(array $user, string $password): bool
     {
         $hash = (string) $user['password_hash'];
@@ -83,6 +98,7 @@ final class Auth
             if (!$ok) {
                 return false;
             }
+            // false: don't bump session_version, which would log this very login out.
             $this->users->setPassword((int) $user['id'], $password, false);
             return true;
         }
@@ -113,6 +129,7 @@ final class Auth
         return $n;
     }
 
+    /** Deletes throttling records older than a day. Run by `bin/spamdam maintenance`. */
     public function purge(): void
     {
         $this->db->exec('DELETE FROM login_attempts WHERE attempted_at < UTC_TIMESTAMP() - INTERVAL 1 DAY');

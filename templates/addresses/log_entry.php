@@ -1,3 +1,7 @@
+<?php
+// Stored headers and messages are untrusted mail content: they are shown
+// escaped inside <pre>, never rendered as HTML.
+?>
 <h1>Message to <?= $e($row['address']) ?></h1>
 <p><?= $e($row['received_at']) ?> UTC · <?= $e($row['disposition']) ?> · envelope sender <?= $e($row['envelope_sender'] ?: '(none)') ?></p>
 <?php if ($row['headers'] !== null): ?>

@@ -6,6 +6,10 @@ namespace SpamDam\Repo;
 use PDO;
 use SpamDam\Tokens;
 
+/**
+ * Flare form links (table `flare_tokens`) and the record of autoreplies sent,
+ * which stops SpamDam from answering the same sender over and over.
+ */
 final class FlareRepo
 {
     public function __construct(private PDO $db)
@@ -41,7 +45,10 @@ final class FlareRepo
         return $st->fetch() ?: null;
     }
 
-    /** Returns false if the token was used up by a concurrent request. */
+    /**
+     * Uses up one of the token's uses. Returns false if the token was used up
+     * by a concurrent request (the "uses < ?" check and increment are one statement).
+     */
     public function consume(int $tokenId, int $maxUses): bool
     {
         $st = $this->db->prepare('UPDATE flare_tokens SET uses = uses + 1 WHERE id = ? AND uses < ?');
@@ -49,6 +56,7 @@ final class FlareRepo
         return $st->rowCount() === 1;
     }
 
+    /** Links issued for this address since midnight UTC; the filter caps this per day. */
     public function issuedToday(int $addressId): int
     {
         $st = $this->db->prepare(
@@ -61,6 +69,7 @@ final class FlareRepo
     /** True if this sender may get an autoreply now; records it when so. */
     public function claimAutoreply(int $addressId, string $sender, int $intervalDays): bool
     {
+        // Store a hash, not the sender's address: this table only needs to recognise repeats.
         $hash = hash('sha256', strtolower($sender));
         $st = $this->db->prepare(
             'INSERT INTO autoreplies (address_id, sender_hash, sent_at) VALUES (?, ?, UTC_TIMESTAMP())
@@ -72,6 +81,7 @@ final class FlareRepo
         return $st->rowCount() > 0;
     }
 
+    /** Deletes old tokens and autoreply records. Run by `bin/spamdam maintenance`. */
     public function purge(): void
     {
         $this->db->exec('DELETE FROM flare_tokens WHERE expires_at < UTC_TIMESTAMP() - INTERVAL 1 DAY');

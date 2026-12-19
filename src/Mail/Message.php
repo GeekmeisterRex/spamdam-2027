@@ -20,6 +20,7 @@ final class Message
         $this->body = $body;
     }
 
+    /** Splits a raw message into header fields and body. Line ends become LF. */
     public static function parse(string $raw): self
     {
         $raw = str_replace("\r\n", "\n", $raw);
@@ -28,6 +29,7 @@ final class Message
             $nl = strpos($raw, "\n");
             $raw = $nl === false ? '' : substr($raw, $nl + 1);
         }
+        // The first empty line ends the header block.
         $split = strpos($raw, "\n\n");
         if ($split === false) {
             $head = rtrim($raw, "\n");
@@ -36,6 +38,8 @@ final class Message
             $head = substr($raw, 0, $split);
             $body = substr($raw, $split + 2);
         }
+        // Split into fields at every line break that isn't followed by
+        // whitespace; lines that start with whitespace continue the previous field.
         $headers = $head === '' ? [] : preg_split('/\n(?![ \t])/', $head);
         return new self(array_values(array_filter($headers, fn ($h) => $h !== '')), $body);
     }
@@ -52,6 +56,7 @@ final class Message
         return null;
     }
 
+    /** All header fields as received, for the mail log. */
     public function headerBlock(): string
     {
         return implode("\n", $this->headers);
@@ -62,6 +67,7 @@ final class Message
         return $this->body;
     }
 
+    /** A copy with one more header field added at the end. The value must already be clean. */
     public function withHeader(string $name, string $value): self
     {
         $clone = clone $this;
@@ -69,6 +75,10 @@ final class Message
         return $clone;
     }
 
+    /**
+     * A copy with $prefix put in front of the subject, unless it is already
+     * there (e.g. on a reply), or a Subject header holding only the prefix.
+     */
     public function withSubjectPrefix(string $prefix): self
     {
         $clone = clone $this;
@@ -84,7 +94,11 @@ final class Message
         return $clone;
     }
 
-    /** Append a text/plain part after the original content. */
+    /**
+     * Append a text/plain part after the original content.
+     * The original Content-* headers move into the first part, unchanged,
+     * and the message itself becomes multipart/mixed.
+     */
     public function withFooter(string $text): self
     {
         $contentHeaders = [];
@@ -98,10 +112,13 @@ final class Message
                 $other[] = $h;
             }
         }
+        // No Content-Type means plain ASCII text (RFC 2045 default); say so explicitly.
         if (!$contentHeaders) {
             $contentHeaders[] = 'Content-Type: text/plain; charset=us-ascii';
         }
 
+        // "=_" can never appear in quoted-printable or base64 content, so the
+        // boundary can't clash with the original body.
         $boundary = '=_spamdam_' . bin2hex(random_bytes(12));
         $other[] = 'MIME-Version: 1.0';
         $other[] = "Content-Type: multipart/mixed;\n boundary=\"$boundary\"";
@@ -123,6 +140,7 @@ final class Message
         return new self($other, $body);
     }
 
+    /** The full message, ready to pass to sendmail. */
     public function toString(): string
     {
         return implode("\n", $this->headers) . "\n\n" . $this->body;

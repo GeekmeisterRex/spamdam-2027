@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace SpamDam\Web;
 
+/** An HTTP response built by a controller and sent by App::run(). */
 final class Response
 {
     /** @param array<string,string> $headers */
@@ -10,6 +11,7 @@ final class Response
     {
     }
 
+    /** 303 See Other: the browser follows it with a GET (post/redirect/get). */
     public static function redirect(string $location): self
     {
         return new self('', 303, ['Location' => $location]);
