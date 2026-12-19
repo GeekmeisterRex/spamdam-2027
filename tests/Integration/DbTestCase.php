@@ -33,7 +33,7 @@ abstract class DbTestCase extends TestCase
             self::$pdo->exec(file_get_contents(dirname(__DIR__, 2) . '/sql/schema.sql'));
         }
         self::$pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-        foreach (['deliveries', 'daily_stats', 'flare_tokens', 'autoreplies', 'password_resets', 'login_attempts', 'addresses', 'users'] as $t) {
+        foreach (['deliveries', 'daily_stats', 'flare_tokens', 'autoreplies', 'password_resets', 'email_changes', 'login_attempts', 'addresses', 'users'] as $t) {
             self::$pdo->exec("TRUNCATE TABLE $t");
         }
         self::$pdo->exec('SET FOREIGN_KEY_CHECKS = 1');

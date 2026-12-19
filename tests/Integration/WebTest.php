@@ -238,4 +238,110 @@ final class WebTest extends DbTestCase
         // Links work once.
         $this->assertSame(400, $this->req('GET', '/reset?t=' . $m[1])['status']);
     }
+
+    public function testReservedNamesCannotBeCreated(): void
+    {
+        $this->makeUser('root', true);
+        $this->login('root');
+        foreach (['admin', 'Postmaster', 'hostmaster+x', 'webmaster'] as $local) {
+            $r = $this->req('POST', '/addresses', ['local_part' => $local, 'domain' => 'dam.test', 'state' => 'active', 'logging' => 'stats']);
+            $this->assertSame(422, $r['status'], $local);
+            $this->assertStringContainsString('reserved', $r['body']);
+        }
+        $this->assertSame(0, (int) self::$pdo->query('SELECT COUNT(*) FROM addresses')->fetchColumn());
+    }
+
+    public function testUserWithRemovedDomainGetsNoDomains(): void
+    {
+        $uid = $this->makeUser('jay');
+        self::$pdo->exec("UPDATE users SET domain = 'gone.test' WHERE id = $uid");
+        $this->login('jay');
+        $r = $this->req('POST', '/addresses', ['local_part' => 'x1', 'domain' => 'other.test', 'state' => 'active', 'logging' => 'stats']);
+        $this->assertSame(422, $r['status']);
+        $this->assertSame(0, (int) self::$pdo->query('SELECT COUNT(*) FROM addresses')->fetchColumn());
+    }
+
+    public function testPasswordChangeEndsOtherSessions(): void
+    {
+        $this->makeUser('jay');
+        $other = tempnam(sys_get_temp_dir(), 'jar');
+        try {
+            $this->login('jay');
+            $this->login('jay', 'correct horse battery', $other);
+            $this->assertSame(200, $this->req('GET', '/account', [], false, $other)['status']);
+
+            $r = $this->req('POST', '/account', ['first_name' => '', 'last_name' => '', 'email' => 'jay@real.example',
+                'new_password' => 'a whole new secret', 'new_password2' => 'a whole new secret', 'current_password' => 'correct horse battery']);
+            $this->assertSame(303, $r['status']);
+            // This session carries on, the other one is logged out.
+            $this->assertSame(200, $this->req('GET', '/account')['status']);
+            $this->assertSame('/login', $this->req('GET', '/account', [], false, $other)['location']);
+        } finally {
+            @unlink($other);
+        }
+    }
+
+    public function testPasswordResetEndsSessions(): void
+    {
+        $this->makeUser('jay');
+        $this->login('jay');
+        $this->assertSame(200, $this->req('GET', '/account')['status']);
+
+        $anon = tempnam(sys_get_temp_dir(), 'jar');
+        try {
+            $this->req('POST', '/forgot', ['email' => 'jay@real.example'], true, $anon);
+            preg_match('#/reset\?t=([A-Za-z0-9_-]+)#', quoted_printable_decode($this->sentMail()[0]['body']), $m);
+            $r = $this->req('POST', '/reset', ['token' => $m[1], 'password' => 'brand new password', 'password2' => 'brand new password'], true, $anon);
+            $this->assertSame(303, $r['status']);
+        } finally {
+            @unlink($anon);
+        }
+        $this->assertSame('/login', $this->req('GET', '/account')['location']);
+    }
+
+    public function testForwardingAddressChangeNeedsConfirmation(): void
+    {
+        $uid = $this->makeUser('jay');
+        $this->login('jay');
+        $r = $this->req('POST', '/account', ['first_name' => 'J', 'last_name' => '', 'email' => 'jay@dam.test', 'current_password' => 'correct horse battery']);
+        $this->assertSame(422, $r['status']);
+        $this->assertStringContainsString('SpamDam domain', $r['body']);
+
+        $r = $this->req('POST', '/account', ['first_name' => 'J', 'last_name' => '', 'email' => 'new@real.example', 'current_password' => 'correct horse battery']);
+        $this->assertSame(303, $r['status']);
+        $this->assertSame('jay@real.example', self::$pdo->query("SELECT email FROM users WHERE id = $uid")->fetchColumn());
+
+        $sent = $this->sentMail();
+        $this->assertCount(1, $sent);
+        $this->assertSame('new@real.example', end($sent[0]['args']));
+        preg_match('#/account/confirm-email\?t=([A-Za-z0-9_-]+)#', quoted_printable_decode($sent[0]['body']), $m);
+
+        // Opening the link alone changes nothing; the button does.
+        $form = $this->req('GET', '/account/confirm-email?t=' . $m[1]);
+        $this->assertSame(200, $form['status']);
+        $this->assertSame('jay@real.example', self::$pdo->query("SELECT email FROM users WHERE id = $uid")->fetchColumn());
+        $this->assertSame(200, $this->req('POST', '/account/confirm-email', ['token' => $m[1]])['status']);
+        $this->assertSame('new@real.example', self::$pdo->query("SELECT email FROM users WHERE id = $uid")->fetchColumn());
+        $this->assertSame(400, $this->req('GET', '/account/confirm-email?t=' . $m[1])['status']);
+    }
+
+    public function testAdminCannotSetForwardingToSpamDamDomain(): void
+    {
+        $this->makeUser('root', true);
+        $this->login('root');
+        $r = $this->req('POST', '/admin/users', ['username' => 'loop', 'email' => 'x1@other.test', 'first_name' => '',
+            'last_name' => '', 'prefix' => 'l', 'domain' => 'dam.test', 'password' => 'long enough pw', 'password2' => 'long enough pw']);
+        $this->assertSame(422, $r['status']);
+        $this->assertSame(0, (int) self::$pdo->query("SELECT COUNT(*) FROM users WHERE username = 'loop'")->fetchColumn());
+    }
+
+    public function testWrappedLegacyMd5PasswordWorks(): void
+    {
+        $uid = $this->makeUser('old');
+        self::$pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+            ->execute([\SpamDam\Web\Auth::wrapLegacyMd5(md5('hunter2')), $uid]);
+        $this->assertSame(401, $this->login('old', 'wrong one')['status']);
+        $this->assertSame(303, $this->login('old', 'hunter2')['status']);
+        $this->assertStringStartsWith('$2y$', self::$pdo->query("SELECT password_hash FROM users WHERE id = $uid")->fetchColumn());
+    }
 }

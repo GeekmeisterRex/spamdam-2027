@@ -78,14 +78,21 @@ final class UserRepo
         $this->db->prepare('UPDATE users SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($args);
     }
 
-    public function setPassword(int $id, string $password): void
+    /**
+     * Sets a new password. Unless $endSessions is false (used for silent hash
+     * upgrades at login), every existing session of the user stops working.
+     */
+    public function setPassword(int $id, string $password, bool $endSessions = true): void
     {
-        $this->setPasswordHash($id, password_hash($password, PASSWORD_DEFAULT));
+        $this->setPasswordHash($id, password_hash($password, PASSWORD_DEFAULT), $endSessions);
     }
 
-    public function setPasswordHash(int $id, string $hash): void
+    public function setPasswordHash(int $id, string $hash, bool $endSessions = true): void
     {
-        $this->db->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([$hash, $id]);
+        $sql = $endSessions
+            ? 'UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?'
+            : 'UPDATE users SET password_hash = ? WHERE id = ?';
+        $this->db->prepare($sql)->execute([$hash, $id]);
     }
 
     public function delete(int $id): void

@@ -60,6 +60,22 @@ SQL
 
 The column grant must run after the schema exists.
 
+Optional but recommended: give the mail filter its own account, so a bug in
+mail handling can't touch passwords or user settings. Then set `db_filter` in
+the config (step 5).
+
+```sh
+mysql <<'SQL'
+CREATE USER 'spamdam_filter'@'localhost' IDENTIFIED BY 'FILTER-PASSWORD';
+GRANT SELECT ON spamdam.addresses TO 'spamdam_filter'@'localhost';
+GRANT SELECT (id, email, username) ON spamdam.users TO 'spamdam_filter'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON spamdam.daily_stats TO 'spamdam_filter'@'localhost';
+GRANT INSERT ON spamdam.deliveries TO 'spamdam_filter'@'localhost';
+GRANT SELECT, INSERT ON spamdam.flare_tokens TO 'spamdam_filter'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON spamdam.autoreplies TO 'spamdam_filter'@'localhost';
+SQL
+```
+
 ## 5. Configuration
 
 ```sh
@@ -71,7 +87,10 @@ editor config/spamdam.php
 ```
 
 Set at least `db.*`, `base_url`, `domains`, `mail.from_address` and
-`mail.bounce_address`. Every setting is described in
+`mail.bounce_address`. If you created the `spamdam_filter` account in step 4,
+uncomment `db_filter` and put its password there. Set
+`mail.recipient_delimiter` to the value `postconf recipient_delimiter` prints
+(`''` if it prints nothing). Every setting is described in
 [CONFIGURATION.md](CONFIGURATION.md).
 
 ## 6. First administrator
@@ -82,7 +101,8 @@ sudo -u spamdam /opt/spamdam/bin/spamdam create-admin \
 ```
 
 It prompts for a password (10 characters or more). `--domain` defaults to the first
-entry in `domains`, `--prefix` to `disp`.
+entry in `domains` and must be one of them, `--prefix` defaults to `disp`. The
+`--email` forwarding address can't be on a SpamDam domain.
 
 ## 7. Postfix
 
@@ -100,7 +120,9 @@ postmap /etc/postfix/spamdam/transport /etc/postfix/spamdam/virtual
 Then:
 
 - Append [`deploy/postfix/master.cf.snippet`](../deploy/postfix/master.cf.snippet) to `/etc/postfix/master.cf`.
-- Merge [`deploy/postfix/main.cf.snippet`](../deploy/postfix/main.cf.snippet) into `/etc/postfix/main.cf`. If you already have `relay_domains`, `virtual_alias_maps` or `smtpd_recipient_restrictions`, add to them instead of replacing them. List every disposable domain in `relay_domains`.
+- Merge [`deploy/postfix/main.cf.snippet`](../deploy/postfix/main.cf.snippet) into `/etc/postfix/main.cf`. **Don't paste it over existing settings:** if you already have `relay_domains`, `virtual_alias_maps` or `smtpd_recipient_restrictions`, add to them instead of replacing them, or you lose whatever spam and relay checks were there. List every disposable domain in `relay_domains`.
+- Check `postconf recipient_delimiter`. Debian and Ubuntu set it to `+`. Set `mail.recipient_delimiter` in the SpamDam config to the same value (or `''` if it's empty), so mail to `disp1000+shop@` is delivered rather than bounced.
+- Check `postconf message_size_limit` (default about 10 MB) is below `mail.max_message_bytes` (30 MB).
 - Do **not** put the disposable domain in `mydestination`.
 
 ```sh
@@ -143,7 +165,7 @@ Recommended in `/etc/apache2/conf-available/security.conf`:
 echo '15 3 * * * spamdam /opt/spamdam/bin/spamdam maintenance >/dev/null' > /etc/cron.d/spamdam
 ```
 
-This trims old log entries and stored messages, expired flare links, reset links and login attempts.
+This trims old log entries and stored messages, expired flare links, password-reset and email-confirmation links, and login attempts. It also wraps any plain MD5 password hashes left from an old import in bcrypt.
 
 ## 10. Check it works
 
@@ -151,7 +173,9 @@ This trims old log entries and stored messages, expired flare links, reset links
 2. Create an address, e.g. `disp1000@spamdam.example.com`.
 3. From an outside account, send mail to it. It should arrive in your real inbox with `[SD:disp1000@spamdam]` in the subject.
 4. Watch `journalctl -u postfix -f` (or `/var/log/mail.log`). A good delivery logs `relay=spamdam, ... status=sent`.
-5. Switch the address to **Bounce with form**, send again, and check that the sender gets the reply with a link.
-6. Send to an address that doesn't exist. Postfix should reject it with `550 5.1.1 ... Recipient address rejected`.
+5. Send to `disp1000+test@spamdam.example.com`. It should arrive the same way (if it bounces, see `mail.recipient_delimiter`).
+6. Switch the address to **Bounce with form**, send again, and check that the sender gets the reply with a link.
+7. Send to an address that doesn't exist. Postfix should reject it with `550 5.1.1 ... Recipient address rejected`.
+8. Try to create `postmaster@spamdam.example.com` in the web UI. It should be refused as reserved.
 
 If something fails, see [Troubleshooting](NOTES.md#troubleshooting).

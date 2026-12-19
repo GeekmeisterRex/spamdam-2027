@@ -9,6 +9,13 @@ return [
         'password' => 'change-me',
     ],
 
+    // Optional: a narrower MySQL account for the mail filter (see docs/INSTALL.md
+    // step 4). Without this section the filter uses the 'db' account above.
+    // 'db_filter' => [
+    //     'user'     => 'spamdam_filter',
+    //     'password' => 'change-me-too',
+    // ],
+
     // Public base URL of the web UI, no trailing slash.
     'base_url' => 'https://spamdam.example.com',
 
@@ -36,6 +43,12 @@ return [
         'autoreply_daily_cap' => 50,
         // Only one "address closed" reply per sender per address in this many days.
         'autoreply_interval_days' => 7,
+        // Must match Postfix's recipient_delimiter, so mail to disp1000+shop@
+        // reaches disp1000@. Use '' if Postfix has no recipient_delimiter.
+        'recipient_delimiter' => '+',
+        // Bigger messages are bounced, never forwarded cut short. Keep Postfix's
+        // message_size_limit below this.
+        'max_message_bytes' => 30 * 1024 * 1024,
     ],
 
     'security' => [
@@ -53,5 +66,7 @@ return [
         'delivery_log_days' => 90,
         // Stored full messages ("spool" logging) are trimmed sooner.
         'raw_message_days'  => 14,
+        // "spool" logging skips storing messages bigger than this (the log row stays).
+        'raw_message_max_bytes' => 10 * 1024 * 1024,
     ],
 ];

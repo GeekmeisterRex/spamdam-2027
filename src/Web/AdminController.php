@@ -74,7 +74,13 @@ final class AdminController extends Controller
         }
         $this->app->users->update($id, $data);
         if ($newPass !== '') {
+            // Ends the user's sessions. If admins reset their own password here, keep this session.
             $this->app->users->setPassword($id, $newPass);
+            if ($id === (int) $me['id']) {
+                $fresh = $this->app->users->find($id);
+                $this->app->session->login($id, (int) ($fresh['session_version'] ?? 0));
+                $this->app->forgetUser();
+            }
         }
         return $this->redirect('/admin/users', 'Updated ' . $data['username'] . '.');
     }
@@ -112,8 +118,9 @@ final class AdminController extends Controller
         if (!preg_match('/^[a-z0-9][a-z0-9._-]{1,63}$/', $data['username'])) {
             $errors[] = 'Usernames are 2-64 letters, digits, dots, dashes or underscores.';
         }
-        if (Validate::email($data['email']) === null) {
-            $errors[] = 'Enter a valid forwarding email address.';
+        $problem = Validate::forwardingProblem($data['email'], $this->app->config->domains());
+        if ($problem !== null) {
+            $errors[] = $problem;
         }
         if (!preg_match('/^[a-z][a-z0-9]{0,31}$/', $data['prefix'])) {
             $errors[] = 'The address prefix should be letters and digits, starting with a letter.';

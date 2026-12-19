@@ -15,17 +15,20 @@ current **Postfix + Apache 2.4 + MySQL/MariaDB** server with **PHP 8.1+**.
 | Area | 0.03 (2002) | 2027 |
 |---|---|---|
 | Mail delivery | sendmail aliases file rebuilt via `sudo` from the web UI, then smrsh | Postfix looks addresses up in MySQL; a `pipe(8)` transport runs `bin/spamdam-filter` as an unprivileged user. No aliases file, no sudo |
-| Unknown addresses | Accepted, then forwarded to the admin | Rejected during SMTP (`550`), no backscatter |
+| Unknown addresses | Accepted, then forwarded to the admin | Rejected during SMTP (`550`), no backscatter. `address+anything@` reaches `address@` |
+| Role addresses | Any user could take `admin@`, `postmaster@` and so on | Reserved: nobody can create them, so certificate-authority and operator mail can't be captured |
 | Shell use | Sender headers interpolated into shell commands | No shell anywhere; sendmail is called with an argument array and validated addresses |
 | SQL | String-built queries everywhere | PDO prepared statements only |
-| Login | MD5 hash stored in a cookie, plus a trusted `id` cookie | `password_hash()` (bcrypt), server-side sessions, `HttpOnly`/`Secure`/`SameSite` cookies, CSRF tokens on every form, login throttling |
+| Login | MD5 hash stored in a cookie, plus a trusted `id` cookie | `password_hash()` (bcrypt), server-side sessions, `HttpOnly`/`Secure`/`SameSite` cookies, CSRF tokens on every form, login throttling. Changing or resetting a password logs the user out everywhere else |
+| Forwarding address | Changed instantly, could point back at SpamDam | A new address must be confirmed by a link sent to it, can't be on a SpamDam domain, and Postfix's `D` flag catches loops |
 | Password reset | Anyone could reset anyone's password to a random one by email | One-hour single-use reset link |
 | Authorization | Address pages trusted the `fid` in the URL | Every query is scoped to the logged-in owner; admin pages check the role |
 | Flare links | Daily cookie from Perl `rand()` | 256-bit random token, only its SHA-256 stored, limited uses and lifetime |
 | Flare form | Sender/subject went into mail headers unchecked | Validated, no header injection, honeypot, `Reply-To` instead of a spoofed `From` |
 | Autoreplies | Sent to whatever `From:` said, every time | RFC 3834: to the envelope sender only, from `<>`, never to lists/bulk/auto mail, once per sender per week, daily cap |
-| Expiry | Stored but never enforced | Expired addresses drop mail |
-| Hit counter | Broken (`DATE = NOW()` never matched) | Atomic upsert per address per day |
+| Expiry | Stored but never enforced | Expired addresses drop mail, and their flare links stop working |
+| Hit counter | Broken (`DATE = NOW()` never matched) | Atomic upsert per address per day, recorded once the message is handled, so retries don't double count and a logging error never causes a second delivery |
+| Old passwords | Unsalted MD5 | Imported MD5 hashes are wrapped in bcrypt and replaced at each user's next login |
 | Forwarded mail | Hand-rolled MIME rewriting that could corrupt messages | Original content is wrapped untouched; a small footer part is added alongside |
 | Logs | World-readable per-user files, optionally with full message bodies | Database table, per-address level (none/stats/headers/spool), automatic retention |
 | Templates | Unescaped output | Everything escaped; strict Content-Security-Policy |
@@ -108,9 +111,11 @@ Then add the Postfix and Apache pieces from [`deploy/`](deploy/) as described in
 
 - **HTTPS is required** for the web UI. Login cookies are `Secure`.
 - **Mail to unknown addresses is refused at SMTP time.** Make sure every disposable domain is in both `domains` (config) and `relay_domains` (Postfix).
+- **Match Postfix's `recipient_delimiter`** with `mail.recipient_delimiter` (Debian and Ubuntu use `+`), so `disp1000+shop@` is delivered instead of bounced.
+- **Merge the Postfix snippets, don't paste them over** existing `smtpd_recipient_restrictions`, or you lose your current spam checks.
 - **Address expiry is enforced now** (0.03 ignored it). Check expiry dates when upgrading.
 - **Forwarded mail is modified** (subject tag and footer), which breaks the original DKIM signature. Turn both off if mail from strict-DMARC senders goes missing. See [the notes](docs/NOTES.md#forwarding-dkim-and-dmarc).
-- **Run `bin/spamdam maintenance` daily.** Without it, logs and stored messages are never trimmed.
+- **Run `bin/spamdam maintenance` daily.** Without it, logs, stored messages and expired links are never trimmed.
 - **Never deploy `legacy/`.** It is the 2002 code, kept only for reference, and it is exploitable.
 
 ## Development
@@ -123,3 +128,4 @@ vendor/bin/phpunit
 Integration tests need a MySQL/MariaDB database they can wipe; by default
 `spamdam_test` with user `spamdam_test`/`test` (see `phpunit.xml.dist`). They
 use a fake sendmail (`tests/fixtures/fake-sendmail`) and PHP's built-in server.
+The migration tests also need `pdo_sqlite`, which stands in for the old 0.03 database.

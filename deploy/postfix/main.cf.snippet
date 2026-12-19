@@ -1,4 +1,9 @@
 # --- SpamDam -------------------------------------------------------------
+# MERGE these into main.cf; don't paste them over existing settings. In
+# particular, add the SpamDam lines to an existing smtpd_recipient_restrictions
+# rather than replacing it, or you drop your current spam and relay checks.
+# If recipient_delimiter is set (Debian/Ubuntu use +), set the same value in
+# SpamDam's mail.recipient_delimiter.
 # Mail for the disposable domain is "relayed" to the spamdam pipe transport.
 # Postfix rejects unknown addresses during SMTP, so nothing is accepted and
 # bounced later (no backscatter), and there is no aliases file to rebuild.

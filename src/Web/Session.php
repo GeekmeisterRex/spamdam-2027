@@ -42,10 +42,16 @@ final class Session
         return isset($_SESSION['uid']) ? (int) $_SESSION['uid'] : null;
     }
 
-    public function login(int $userId): void
+    /** Session version the user had at login; see users.session_version. */
+    public function userVersion(): ?int
+    {
+        return isset($_SESSION['sv']) ? (int) $_SESSION['sv'] : null;
+    }
+
+    public function login(int $userId, int $sessionVersion = 0): void
     {
         session_regenerate_id(true);
-        $_SESSION = ['uid' => $userId, 'last_seen' => time()];
+        $_SESSION = ['uid' => $userId, 'sv' => $sessionVersion, 'last_seen' => time()];
     }
 
     public function logout(): void

@@ -126,8 +126,13 @@ final class AddressController extends Controller
         $local = Validate::localPart($data['local_part']);
         if ($local === null) {
             $errors[] = 'The name before the @ can use letters, digits, dots, dashes, underscores, + and =.';
+        } elseif (Validate::isReservedLocalPart($local)) {
+            $errors[] = $local . ' is reserved for the server administrator. Pick another name.';
         }
-        if (!in_array($data['domain'], $this->allowedDomains($user), true)) {
+        $allowed = $this->allowedDomains($user);
+        if ($allowed === []) {
+            $errors[] = 'Your account\'s domain is no longer enabled. Ask the administrator to update your account.';
+        } elseif (!in_array($data['domain'], $allowed, true)) {
             $errors[] = 'Pick one of the listed domains.';
         }
         if (!in_array($data['state'], AddressRepo::STATES, true)) {
@@ -153,10 +158,13 @@ final class AddressController extends Controller
     private function allowedDomains(array $user): array
     {
         $domains = $this->app->config->domains();
-        // A user's own domain must also be one of the configured ones.
-        return in_array(strtolower($user['domain']), $domains, true) && !(int) $user['is_admin']
-            ? [strtolower($user['domain'])]
-            : $domains;
+        if ((int) $user['is_admin']) {
+            return $domains;
+        }
+        // A user's own domain must also be one of the configured ones. If it was
+        // removed from the config, they get none rather than all of them.
+        $own = strtolower((string) $user['domain']);
+        return in_array($own, $domains, true) ? [$own] : [];
     }
 
     /**
