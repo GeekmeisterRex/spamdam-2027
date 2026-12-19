@@ -156,7 +156,8 @@ final class Filter
      * For a "bounce with form" address: drops the message and, at most once
      * per sender every autoreply_interval_days, emails the sender a link to
      * the flare form. Senders that can't or shouldn't get a reply (bounces,
-     * mailing lists, spam, too many today) are skipped. Returns the disposition.
+     * mailing lists, spam, senders that SPF/DKIM didn't verify, too many
+     * today) are skipped. Returns the disposition.
      * @param array<string,mixed> $row
      */
     private function offerFlare(array $row, string $sender, Message $message): string
@@ -167,6 +168,14 @@ final class Filter
         }
         if ($this->isAutomated($message)) {
             return 'discarded-automated';
+        }
+        // Spammers forge envelope senders. Only reply when this server's own
+        // SPF or DKIM check vouched for the sender's domain, so SpamDam never
+        // sends backscatter to someone who didn't write to us.
+        $ids = $this->config->get('mail.authserv_id', []);
+        $ids = is_array($ids) ? array_values(array_map('strval', $ids)) : [(string) $ids];
+        if (AuthResults::verifiedSender($message, $ids, $sender) === null) {
+            return 'discarded-unverified';
         }
         $cap = (int) $this->config->get('mail.autoreply_daily_cap', 50);
         if ($this->flares->issuedToday((int) $row['id']) >= $cap) {

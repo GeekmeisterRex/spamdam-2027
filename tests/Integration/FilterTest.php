@@ -96,7 +96,7 @@ final class FilterTest extends DbTestCase
         $aid = $this->makeAddress($this->makeUser('jay'), 'closed@dam.test', 'webform');
         $f = $this->filter();
 
-        $this->assertSame(0, $f->handle('closed@dam.test', 'friend@pal.example', $this->msg()));
+        $this->assertSame(0, $f->handle('closed@dam.test', 'friend@pal.example', $this->verified('pal.example') . $this->msg()));
         $this->assertSame('flare-offered', $f->lastDisposition);
         $sent = $this->sentMail();
         $this->assertCount(1, $sent);
@@ -111,7 +111,7 @@ final class FilterTest extends DbTestCase
         $this->assertSame($aid, (int) $row['address_id']);
 
         // Second message from the same sender: no second reply.
-        $f->handle('closed@dam.test', 'Friend@pal.example', $this->msg());
+        $f->handle('closed@dam.test', 'Friend@pal.example', $this->verified('pal.example') . $this->msg());
         $this->assertSame('discarded-repeat', $f->lastDisposition);
         $this->assertCount(1, $this->sentMail());
     }
@@ -230,6 +230,57 @@ final class FilterTest extends DbTestCase
         $f = $this->filter();
         $f->handle('closed@dam.test', 'bot@x.example', $raw);
         $this->assertSame('discarded-automated', $f->lastDisposition);
+        $this->assertSame([], $this->sentMail());
+    }
+
+    /** An Authentication-Results line from this server (authserv-id mx.dam.test) with spf=pass for $domain. */
+    private function verified(string $domain, string $id = 'mx.dam.test'): string
+    {
+        return "Authentication-Results: $id;\n\tspf=pass (sender SPF authorized) smtp.mailfrom=$domain\n";
+    }
+
+    public function testWebformOnlyRepliesToVerifiedSenders(): void
+    {
+        $this->makeAddress($this->makeUser('jay'), 'closed@dam.test', 'webform');
+        $f = $this->filter();
+        $unverified = [
+            'no Authentication-Results' => $this->msg(),
+            'someone else\'s authserv-id' => $this->verified('pal.example', 'mx.evil.example') . $this->msg(),
+            'authserv-id only as a prefix' => $this->verified('pal.example', 'mx.dam.test.evil.example') . $this->msg(),
+            'SPF pass for another domain' => $this->verified('evil.example') . $this->msg(),
+            'SPF pass for a subdomain' => $this->verified('mail.pal.example') . $this->msg(),
+            'SPF softfail' => "Authentication-Results: mx.dam.test; spf=softfail smtp.mailfrom=pal.example\n" . $this->msg(),
+            'DKIM pass for another domain' => "Authentication-Results: mx.dam.test; dkim=pass header.d=evil.example\n" . $this->msg(),
+            'DKIM pass for a lookalike' => "Authentication-Results: mx.dam.test; dkim=pass header.d=l.example\n" . $this->msg(),
+            'DKIM fail' => "Authentication-Results: mx.dam.test; dkim=fail header.d=pal.example\n" . $this->msg(),
+            'pass only in a comment' => "Authentication-Results: mx.dam.test; spf=none (spf=pass smtp.mailfrom=pal.example) smtp.mailfrom=pal.example\n" . $this->msg(),
+            'DMARC pass alone' => "Authentication-Results: mx.dam.test; dmarc=pass header.from=pal.example\n" . $this->msg(),
+        ];
+        foreach ($unverified as $case => $raw) {
+            $this->assertSame(0, $f->handle('closed@dam.test', 'friend@pal.example', $raw), $case);
+            $this->assertSame('discarded-unverified', $f->lastDisposition, $case);
+        }
+        $this->assertSame([], $this->sentMail());
+        $this->assertSame(0, (int) self::$pdo->query('SELECT COUNT(*) FROM flare_tokens')->fetchColumn());
+
+        // DKIM for the sender's parent domain counts; several headers from our checkers are read.
+        $raw = "Authentication-Results: mx.dam.test; spf=fail smtp.mailfrom=news.pal.example\n"
+            . "Authentication-Results: MX.DAM.TEST 1;\n dkim=pass (2048-bit key) header.d=pal.example header.s=s1\n" . $this->msg();
+        $f->handle('closed@dam.test', 'friend@news.pal.example', $raw);
+        $this->assertSame('flare-offered', $f->lastDisposition);
+        $this->assertCount(1, $this->sentMail());
+    }
+
+    public function testWebformSendsNoRepliesWithoutAuthservId(): void
+    {
+        $this->makeAddress($this->makeUser('jay'), 'closed@dam.test', 'webform');
+        $cfg = $this->configArray();
+        unset($cfg['mail']['authserv_id']);
+        $c = new \SpamDam\Config($cfg);
+        $f = new Filter($c, new AddressRepo(self::$pdo), new DeliveryRepo(self::$pdo), new FlareRepo(self::$pdo),
+            new Sendmail((string) $c->get('mail.sendmail_path')));
+        $f->handle('closed@dam.test', 'friend@pal.example', $this->verified('pal.example') . $this->msg());
+        $this->assertSame('discarded-unverified', $f->lastDisposition);
         $this->assertSame([], $this->sentMail());
     }
 

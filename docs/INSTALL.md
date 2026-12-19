@@ -125,9 +125,58 @@ Then:
 - Check `postconf message_size_limit` (default about 10 MB) is below `mail.max_message_bytes` (30 MB).
 - Do **not** put the disposable domain in `mydestination`.
 
+### Sender checks for "address closed" replies
+
+An address set to **Bounce with form** replies to the sender with a flare
+link. Spam nearly always has a forged sender, so SpamDam only replies when
+this server has verified the sender with SPF or DKIM. Without the setup below,
+those addresses still drop mail but never reply.
+
+Install OpenDKIM (checks DKIM signatures) and OpenDMARC (checks SPF itself):
+
+```sh
+apt install opendkim opendmarc
+```
+
+In `/etc/opendkim.conf` (keep the rest):
+
+```
+Mode        v
+AuthservID  mx.example.com
+Socket      inet:8891@localhost
+```
+
+In `/etc/opendmarc.conf`:
+
+```
+AuthservID        mx.example.com
+SPFSelfValidate   true
+SPFIgnoreResults  true
+Socket            inet:8893@localhost
+```
+
+`SPFIgnoreResults` stops OpenDMARC from believing SPF results that arrived in
+the message. Use your mail server's host name for `mx.example.com`, the same
+in both files, in `deploy/postfix/header_checks` and in SpamDam's
+`mail.authserv_id`.
+
+```sh
+cp /opt/spamdam/deploy/postfix/header_checks /etc/postfix/spamdam/
+editor /etc/postfix/spamdam/header_checks   # your host name
+systemctl restart opendkim opendmarc
+```
+
+The milter and `header_checks` lines are in `main.cf.snippet`. If you already
+have `smtpd_milters` (for example for DKIM signing), add these two to it.
+If you use rspamd instead, point `mail.authserv_id` at the authserv-id it
+writes, and make sure forged copies of it are removed the same way.
+
 ```sh
 postfix check && systemctl reload postfix
 ```
+
+Send yourself a test message and check that its headers have a line like
+`Authentication-Results: mx.example.com; spf=pass smtp.mailfrom=...`.
 
 Check the lookup (use an address you created, or any address after step 10):
 
