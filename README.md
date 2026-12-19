@@ -18,7 +18,7 @@ current **Postfix + Apache 2.4 + MySQL/MariaDB** server with **PHP 8.1+**.
 | Unknown addresses | Accepted, then forwarded to the admin | Rejected during SMTP (`550`), no backscatter |
 | Shell use | Sender headers interpolated into shell commands | No shell anywhere; sendmail is called with an argument array and validated addresses |
 | SQL | String-built queries everywhere | PDO prepared statements only |
-| Login | MD5 hash stored in a cookie, plus a trusted `id` cookie | `password_hash()` (bcrypt/argon2), server-side sessions, `HttpOnly`/`Secure`/`SameSite` cookies, CSRF tokens on every form, login throttling |
+| Login | MD5 hash stored in a cookie, plus a trusted `id` cookie | `password_hash()` (bcrypt), server-side sessions, `HttpOnly`/`Secure`/`SameSite` cookies, CSRF tokens on every form, login throttling |
 | Password reset | Anyone could reset anyone's password to a random one by email | One-hour single-use reset link |
 | Authorization | Address pages trusted the `fid` in the URL | Every query is scoped to the logged-in owner; admin pages check the role |
 | Flare links | Daily cookie from Perl `rand()` | 256-bit random token, only its SHA-256 stored, limited uses and lifetime |
@@ -36,6 +36,7 @@ current **Postfix + Apache 2.4 + MySQL/MariaDB** server with **PHP 8.1+**.
 bin/spamdam-filter   Postfix pipe delivery agent
 bin/spamdam          CLI: create-admin, migrate-legacy, maintenance
 config/              spamdam.example.php -> copy to spamdam.php
+docs/               Requirements, install, upgrade, configuration, notes
 deploy/apache/       Apache vhost
 deploy/postfix/      main.cf / master.cf snippets and lookup tables
 public/              Web root (index.php front controller, CSS, JS)
@@ -78,57 +79,39 @@ a2enmod mpm_event proxy proxy_fcgi setenvif ssl http2 headers rewrite reqtimeout
 a2enconf php8.3-fpm
 ```
 
-## Installing
+## Documentation
 
-Assumes Debian/Ubuntu, install path `/opt/spamdam`, disposable domain
-`spamdam.example.com` with its MX pointing at this server.
+| Document | What's in it |
+|---|---|
+| [Requirements](docs/REQUIREMENTS.md) | Software versions, PHP extensions, Apache modules, DNS, accounts and permissions |
+| [Installation](docs/INSTALL.md) | Step-by-step setup of MySQL, Postfix, Apache/PHP-FPM, the first admin and cron, plus a test checklist |
+| [Upgrading](docs/UPGRADING.md) | Moving from SpamDam 0.03 (data import and sendmail-to-Postfix cutover), and updating between new releases |
+| [Configuration](docs/CONFIGURATION.md) | Every setting in `config/spamdam.php` and the per-address options |
+| [Important notes](docs/NOTES.md) | How mail flows, the security model, DKIM/DMARC and forwarding, privacy and logs, backups, known limitations, troubleshooting |
+| [Changelog](CHANGELOG.md) | Release history and upgrade notes |
 
-1. **Packages:** `apt install apache2 php8.3-fpm php8.3-mysql php8.3-mbstring mariadb-server postfix postfix-mysql composer`
-2. **Code:** clone to `/opt/spamdam`, then `composer install --no-dev -o`.
-3. **System user** for the mail filter: `adduser --system --group --no-create-home spamdam`
-4. **Database:**
-   ```sql
-   CREATE DATABASE spamdam CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-   CREATE USER 'spamdam'@'localhost' IDENTIFIED BY '...';
-   GRANT SELECT, INSERT, UPDATE, DELETE ON spamdam.* TO 'spamdam'@'localhost';
-   CREATE USER 'spamdam_postfix'@'localhost' IDENTIFIED BY '...';
-   GRANT SELECT (address) ON spamdam.addresses TO 'spamdam_postfix'@'localhost';
-   ```
-   then `mysql spamdam < sql/schema.sql`.
-5. **Config:** `cp config/spamdam.example.php config/spamdam.php`, edit it, then
-   `chown root:spamdam config/spamdam.php && chmod 640 config/spamdam.php` and add
-   the PHP-FPM user (e.g. `www-data`) to the `spamdam` group.
-6. **First admin:** `bin/spamdam create-admin --username=you --email=you@your-real-mail.example`
-7. **Postfix:** copy `deploy/postfix/{transport,virtual,recipients.cf}` to
-   `/etc/postfix/spamdam/`, edit, `postmap` the two hash tables, add the
-   `main.cf` and `master.cf` snippets, then `postfix reload`.
-   Test with `postmap -q disp1000@spamdam.example.com proxy:mysql:/etc/postfix/spamdam/recipients.cf`.
-8. **Apache:** copy `deploy/apache/spamdam.conf` to `/etc/apache2/sites-available/`,
-   get a certificate (`certbot --apache`), `a2ensite spamdam`, `systemctl reload apache2`.
-9. **Cron:** `15 3 * * * spamdam /opt/spamdam/bin/spamdam maintenance` (trims old logs and tokens).
+### Quick start
 
-### Moving from SpamDam 0.03
+For a test box with Postfix, Apache, PHP 8.1+ and MariaDB already installed:
 
 ```sh
-bin/spamdam migrate-legacy --legacy-dsn='mysql:host=localhost;dbname=spamdam_old' \
-    --legacy-user=olduser --legacy-password=...
+git clone https://github.com/GeekmeisterRex/spamdam-2027.git /opt/spamdam && cd /opt/spamdam
+composer install --no-dev -o
+mysql -e 'CREATE DATABASE spamdam CHARACTER SET utf8mb4' && mysql spamdam < sql/schema.sql
+cp config/spamdam.example.php config/spamdam.php   # then edit it
+bin/spamdam create-admin --username=you --email=you@your-inbox.example
 ```
 
-This copies users, admin rights, addresses, stats and the address counter.
-Old MD5 passwords keep working and are upgraded to modern hashes on each
-user's first login. Afterwards remove the old aliases include from sendmail.
+Then add the Postfix and Apache pieces from [`deploy/`](deploy/) as described in [INSTALL.md](docs/INSTALL.md).
 
-## Deliverability notes
+## Important
 
-- Forwarded mail is re-sent with the envelope sender `mail.bounce_address`, so
-  SPF passes at your inbox. Because a footer is added, the original DKIM
-  signature no longer verifies; mail from domains with a strict DMARC policy
-  (`p=reject`) may be rejected or junked by your inbox provider. Set
-  `mail.add_footer => false` to keep messages byte-for-byte (the subject tag
-  also breaks DKIM if it's signed, so turn off `mail.tag_subject` too), or
-  forward to a mailbox on this same server.
-- Sign SpamDam's own mail (flare replies, reset links) with OpenDKIM for the
-  disposable domain and publish SPF for it.
+- **HTTPS is required** for the web UI. Login cookies are `Secure`.
+- **Mail to unknown addresses is refused at SMTP time.** Make sure every disposable domain is in both `domains` (config) and `relay_domains` (Postfix).
+- **Address expiry is enforced now** (0.03 ignored it). Check expiry dates when upgrading.
+- **Forwarded mail is modified** (subject tag and footer), which breaks the original DKIM signature. Turn both off if mail from strict-DMARC senders goes missing. See [the notes](docs/NOTES.md#forwarding-dkim-and-dmarc).
+- **Run `bin/spamdam maintenance` daily.** Without it, logs and stored messages are never trimmed.
+- **Never deploy `legacy/`.** It is the 2002 code, kept only for reference, and it is exploitable.
 
 ## Development
 
