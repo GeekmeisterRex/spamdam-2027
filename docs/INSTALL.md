@@ -159,6 +159,16 @@ apachectl configtest && systemctl reload apache2
 Recommended in `/etc/apache2/conf-available/security.conf`:
 `ServerTokens Prod`, `ServerSignature Off`, `TraceEnable Off`.
 
+Stop PHP from announcing its version in an `X-Powered-By` header. Set this in
+`/etc/php/8.3/fpm/php.ini` (and `/etc/php/8.3/cli/php.ini` if you like), then
+restart PHP-FPM:
+
+```sh
+sed -i 's/^expose_php = .*/expose_php = Off/' /etc/php/8.3/fpm/php.ini
+systemctl restart php8.3-fpm
+curl -sI https://spamdam.example.com/login | grep -i x-powered-by   # prints nothing
+```
+
 ## 9. Scheduled maintenance
 
 ```sh

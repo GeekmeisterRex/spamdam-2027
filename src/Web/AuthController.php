@@ -3,7 +3,6 @@ declare(strict_types=1);
 
 namespace SpamDam\Web;
 
-use SpamDam\Mail\Composer;
 use SpamDam\Tokens;
 use SpamDam\Validate;
 
@@ -79,15 +78,7 @@ final class AuthController extends Controller
             $body = "Someone (hopefully you) asked to reset the SpamDam password for {$user['username']}.\n\n"
                 . "To choose a new password, open this link within the next hour:\n$url\n\n"
                 . "If you didn't ask for this, you can ignore this message.\n";
-            $msg = Composer::text(
-                (string) $this->app->config->get('mail.from_address'),
-                (string) $this->app->config->get('mail.from_name', 'SpamDam'),
-                $user['email'],
-                'Reset your SpamDam password',
-                $body,
-                ['Auto-Submitted' => 'auto-generated']
-            );
-            $this->app->sendmail->send([$user['email']], (string) $this->app->config->get('mail.bounce_address'), $msg);
+            $this->app->sendSystemMail((string) $user['email'], 'Reset your SpamDam password', $body);
         }
         return $this->redirect('/login', $done);
     }
@@ -114,17 +105,21 @@ final class AuthController extends Controller
         if ($error !== null) {
             return $this->render('reset', ['title' => 'Choose a new password', 'token' => $token, 'error' => $error], 422);
         }
-        // Mark the links used first, so two submissions of the same link can't both win.
+        // Mark this link used first, so two submissions of the same link can't both win.
         $st = $this->app->db->prepare('UPDATE password_resets SET used_at = UTC_TIMESTAMP() WHERE id = ? AND used_at IS NULL');
         $st->execute([(int) $row['id']]);
         if ($st->rowCount() !== 1) {
             throw new HttpError(400, 'This reset link is invalid or has expired.');
         }
-        $this->app->db->prepare('UPDATE password_resets SET used_at = UTC_TIMESTAMP() WHERE user_id = ? AND used_at IS NULL')
-            ->execute([(int) $row['user_id']]);
-        // Also ends every session the user has, wherever it is.
+        // Also ends every session the user has, wherever it is, and cancels the
+        // user's other reset links and any pending forwarding-address change.
         $this->app->users->setPassword((int) $row['user_id'], (string) $_POST['password']);
         $this->app->session->logout();
+        $user = $this->app->users->find((int) $row['user_id']);
+        if ($user !== null) {
+            $this->app->sendSecurityNotice($user, (string) $user['email'], 'Your SpamDam password was reset',
+                'The password for your SpamDam account was just reset with a link sent to this address.');
+        }
         return $this->redirect('/login', 'Password changed. You can log in now.');
     }
 
@@ -173,10 +168,8 @@ final class AuthController extends Controller
         }
         $this->app->users->update((int) $user['id'], ['first_name' => $form['first_name'], 'last_name' => $form['last_name']]);
         $done = 'Account updated.';
-        if ($emailChanged) {
-            $this->sendEmailConfirmation($user, (string) $email);
-            $done .= " To finish changing your forwarding address, open the link we sent to $email. It works for 24 hours.";
-        }
+        // The password goes first: setPassword() cancels pending address
+        // changes, which must not include the one requested below.
         if ($newPass !== '') {
             // setPassword() bumps session_version, which ends every other session.
             // Log this one in again with the new version so it stays signed in.
@@ -184,6 +177,16 @@ final class AuthController extends Controller
             $fresh = $this->app->users->find((int) $user['id']);
             $this->app->session->login((int) $user['id'], (int) ($fresh['session_version'] ?? 0));
             $this->app->forgetUser();
+            $this->app->sendSecurityNotice($user, (string) $user['email'], 'Your SpamDam password was changed',
+                'The password for your SpamDam account was just changed on the "My account" page.');
+        }
+        if ($emailChanged) {
+            $this->sendEmailConfirmation($user, (string) $email);
+            // Warn the current address too, in case someone else asked for this.
+            $this->app->sendSecurityNotice($user, (string) $user['email'], 'Change of your SpamDam forwarding address',
+                "Someone asked to forward your SpamDam mail to $email instead of this address.\n"
+                . 'Nothing changes unless the link sent to that address is confirmed within 24 hours.');
+            $done .= " To finish changing your forwarding address, open the link we sent to $email. It works for 24 hours.";
         }
         return $this->redirect('/account', $done);
     }
@@ -215,7 +218,11 @@ final class AuthController extends Controller
         if ($other !== null && (int) $other['id'] !== (int) $row['user_id']) {
             throw new HttpError(409, 'Another account started using that address in the meantime.');
         }
+        $user = $this->app->users->find((int) $row['user_id']) ?? throw new HttpError(400, 'This confirmation link is invalid.');
         $this->app->users->update((int) $row['user_id'], ['email' => $row['new_email']]);
+        // Tell the old address, which no longer gets the user's mail.
+        $this->app->sendSecurityNotice($user, (string) $user['email'], 'Your SpamDam forwarding address changed',
+            'Mail to your SpamDam addresses now goes to ' . $row['new_email'] . ' instead of this address.');
         return $this->render('message', ['title' => 'Address confirmed',
             'message' => 'Mail to your SpamDam addresses now goes to ' . $row['new_email'] . '.']);
     }
@@ -237,15 +244,7 @@ final class AuthController extends Controller
         $body = "Someone (hopefully you) asked SpamDam to forward the mail for {$user['username']} to this address.\n\n"
             . "To confirm, open this link within 24 hours and press the button:\n$url\n\n"
             . "If you didn't ask for this, ignore this message and nothing changes.\n";
-        $msg = Composer::text(
-            (string) $this->app->config->get('mail.from_address'),
-            (string) $this->app->config->get('mail.from_name', 'SpamDam'),
-            $email,
-            'Confirm your SpamDam forwarding address',
-            $body,
-            ['Auto-Submitted' => 'auto-generated']
-        );
-        $this->app->sendmail->send([$email], (string) $this->app->config->get('mail.bounce_address'), $msg);
+        $this->app->sendSystemMail($email, 'Confirm your SpamDam forwarding address', $body);
     }
 
     /**

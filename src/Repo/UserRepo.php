@@ -103,14 +103,30 @@ final class UserRepo
 
     /**
      * Stores an already-built hash, e.g. a wrapped legacy MD5 hash.
-     * session_version + 1 makes App::user() log out every existing session.
+     * With $endSessions, session_version + 1 makes App::user() log out every
+     * existing session, and every open forwarding-address change and reset
+     * link is cancelled: someone who had the old password could otherwise
+     * still confirm a change of forwarding address to their own inbox.
      */
     public function setPasswordHash(int $id, string $hash, bool $endSessions = true): void
     {
-        $sql = $endSessions
-            ? 'UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?'
-            : 'UPDATE users SET password_hash = ? WHERE id = ?';
-        $this->db->prepare($sql)->execute([$hash, $id]);
+        if (!$endSessions) {
+            $this->db->prepare('UPDATE users SET password_hash = ? WHERE id = ?')->execute([$hash, $id]);
+            return;
+        }
+        $this->db->beginTransaction();
+        try {
+            $this->db->prepare('UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?')
+                ->execute([$hash, $id]);
+            $this->db->prepare('UPDATE email_changes SET used_at = UTC_TIMESTAMP() WHERE user_id = ? AND used_at IS NULL')
+                ->execute([$id]);
+            $this->db->prepare('UPDATE password_resets SET used_at = UTC_TIMESTAMP() WHERE user_id = ? AND used_at IS NULL')
+                ->execute([$id]);
+            $this->db->commit();
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            throw $e;
+        }
     }
 
     /** Deletes the user; their addresses, logs and links go with them (ON DELETE CASCADE). */

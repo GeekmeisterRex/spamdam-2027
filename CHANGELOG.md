@@ -8,6 +8,13 @@ See [README](README.md#what-changed-from-003) for the full comparison.
 **Upgrade note:** coming from 0.03, follow [docs/UPGRADING.md](docs/UPGRADING.md#from-spamdam-003-2002).
 The mail system changes from sendmail to Postfix, and address expiry is now enforced.
 
+### Security hardening (December 2026)
+
+- Changing or resetting a password now also cancels pending forwarding-address changes and open reset links. Before, someone who knew the old password could request a change to their own inbox and still confirm it after the owner reset the password.
+- Users get an email at their current address when their password is changed or reset (by them or an admin), when a new forwarding address is requested, and when it is confirmed.
+- `X-SpamDam-*` headers that arrive with a message are removed before forwarding, so senders can't fake `X-SpamDam-Address`.
+- The PHP version is no longer sent in `X-Powered-By`: the app removes the header, the Apache vhost unsets it for normal responses too (`Header always unset` alone only covers errors), and the install guide sets `expose_php = Off`.
+
 ### PHP 8.6 compatibility (December 2026)
 
 - Tested on PHP 8.6.1 and 8.3 with MariaDB 12.3 and Apache 2.4.72; all tests pass.

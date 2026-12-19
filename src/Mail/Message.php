@@ -76,6 +76,20 @@ final class Message
     }
 
     /**
+     * A copy without any header field whose name starts with $prefix
+     * (case-insensitive), e.g. "X-SpamDam-" to drop copies a sender forged.
+     */
+    public function withoutHeadersStartingWith(string $prefix): self
+    {
+        $clone = clone $this;
+        $clone->headers = array_values(array_filter(
+            $this->headers,
+            fn (string $h) => strncasecmp(ltrim($h), $prefix, strlen($prefix)) !== 0
+        ));
+        return $clone;
+    }
+
+    /**
      * A copy with $prefix put in front of the subject, unless it is already
      * there (e.g. on a reply), or a Subject header holding only the prefix.
      */
