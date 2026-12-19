@@ -6,6 +6,7 @@ namespace SpamDam\Web;
 use PDO;
 use SpamDam\Config;
 use SpamDam\Database;
+use SpamDam\Mail\Composer;
 use SpamDam\Mail\Sendmail;
 use SpamDam\Repo\AddressRepo;
 use SpamDam\Repo\DeliveryRepo;
@@ -191,6 +192,45 @@ final class App
             'flash' => $this->session->flash(),
             'title' => 'SpamDam',
         ]);
+    }
+
+    /**
+     * Emails a short system message (reset link, confirmation, security
+     * notice) from SpamDam's own address. Returns false if it couldn't be
+     * handed to sendmail; the reason is in the error log.
+     */
+    public function sendSystemMail(string $to, string $subject, string $body): bool
+    {
+        $msg = Composer::text(
+            (string) $this->config->get('mail.from_address'),
+            (string) $this->config->get('mail.from_name', 'SpamDam'),
+            $to,
+            $subject,
+            $body,
+            ['Auto-Submitted' => 'auto-generated']
+        );
+        try {
+            return $this->sendmail->send([$to], (string) $this->config->get('mail.bounce_address'), $msg);
+        } catch (\InvalidArgumentException $e) {
+            error_log('spamdam: not sending "' . $subject . '": ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Tells a user about a change to their account at the given address, so
+     * they notice if someone else made it.
+     * @param array<string,mixed> $user
+     */
+    public function sendSecurityNotice(array $user, string $to, string $subject, string $what): void
+    {
+        $body = "Hello {$user['username']},\n\n"
+            . "$what\n\n"
+            . "If this was you, you don't need to do anything.\n\n"
+            . "If it wasn't, reset your password now at\n"
+            . $this->config->baseUrl() . "/forgot\n"
+            . "Resetting the password logs everyone out and cancels any pending change of forwarding address.\n";
+        $this->sendSystemMail($to, $subject, $body);
     }
 
     /** The client's IP address, used for login throttling and flare rate limits. */

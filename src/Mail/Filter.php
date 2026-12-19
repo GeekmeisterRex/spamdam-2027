@@ -123,7 +123,9 @@ final class Filter
     private function forward(array $row, string $sender, Message $message): bool
     {
         $address = $row['address'];
-        $out = $message->withHeader('X-SpamDam-Address', $address);
+        // Drop X-SpamDam-* headers that came with the message, so the sender
+        // can't fake the ones that the owner's mail filters rely on.
+        $out = $message->withoutHeadersStartingWith('X-SpamDam-')->withHeader('X-SpamDam-Address', $address);
         if ($sender !== '') {
             $out = $out->withHeader('X-SpamDam-Original-Sender', Validate::headerText($sender, 254));
         }

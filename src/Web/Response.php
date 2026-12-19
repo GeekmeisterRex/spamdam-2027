@@ -20,6 +20,8 @@ final class Response
     public function send(): void
     {
         http_response_code($this->status);
+        // Don't tell visitors which PHP version runs here (expose_php may be on).
+        header_remove('X-Powered-By');
         foreach ($this->headers as $k => $v) {
             header("$k: $v");
         }

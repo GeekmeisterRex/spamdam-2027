@@ -51,13 +51,15 @@ is sent **from SpamDam's own address** with the visitor's address in
 - **Sessions:** server-side PHP sessions; cookie `__Host-spamdam`, `Secure`, `HttpOnly`, `SameSite=Lax`, strict mode, new ID at login, idle timeout.
 - **CSRF:** every POST, including login and the flare form, needs the session's token.
 - **Brute force:** 5 failed logins per account (20 per IP) in 15 minutes locks further attempts for that window. Password-reset requests are throttled the same way. The flip side: anyone who knows a username can keep that account locked out by failing on purpose, and behind a proxy without `mod_remoteip` every visitor shares one IP, so 20 failures lock everyone out. Lower `login_max_attempts` or shorten the window to taste, and enable `mod_remoteip` behind a proxy.
-- **Password changes end sessions:** a password reset, a password change on the account page, or an admin setting a password logs that user out everywhere else.
+- **Password changes end sessions:** a password reset, a password change on the account page, or an admin setting a password logs that user out everywhere else, and cancels the user's open reset links and any pending forwarding-address change. So someone who knew the old password can't finish redirecting the mail after the owner resets it.
 - **Forwarding address changes** made by users need a confirmation link sent to the new address, and can never point at a SpamDam domain (no mail loops). The pipe transport's `D` flag stops any loop that slips through.
+- **Security notices:** the user's current address gets an email when their password is changed or reset (also by an admin), when a new forwarding address is requested, and when it is confirmed. Each notice says how to reset the password if the change wasn't theirs.
+- **Forged headers:** `X-SpamDam-*` headers that arrive with a message are removed before forwarding, so the `X-SpamDam-Address` the owner sees, and can filter on, is always SpamDam's own.
 - **Reserved names:** nobody can create `admin@`, `postmaster@`, `hostmaster@`, `webmaster@`, `abuse@` and similar role addresses, so a user can't receive certificate-authority domain-validation mail or mail meant for the operator.
 - **Password reset:** the response never reveals whether an address has an account; links are single-use and expire after one hour. Login timing doesn't reveal accounts either: unknown users are checked against a dummy hash at the same bcrypt cost as real ones.
 - **Old passwords:** MD5 hashes imported from 0.03 are stored wrapped in bcrypt and replaced by a normal hash at each user's next login.
 - **Authorization:** every address, log and log-entry query includes the logged-in user's id; admin pages check `is_admin`. Admins can't delete themselves or remove their own admin rights.
-- **Output:** all template output is HTML-escaped; Apache sends a CSP that forbids inline script and third-party content.
+- **Output:** all template output is HTML-escaped; Apache sends a CSP that forbids inline script and third-party content. Responses don't carry PHP's `X-Powered-By` version header.
 - **Least privilege:** the filter runs as `spamdam` and can use its own MySQL account (`db_filter`) that can't read password hashes, Postfix's lookup user can read one column, and the app's MySQL user can't change the schema. Only `public/` is served, and only `index.php` is passed to PHP.
 
 Report suspected vulnerabilities privately to the repository owner, not in a public issue.

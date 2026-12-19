@@ -50,6 +50,20 @@ final class FilterTest extends DbTestCase
         $this->assertSame(2, (int) self::$pdo->query('SELECT COUNT(*) FROM deliveries')->fetchColumn());
     }
 
+    public function testForgedSpamDamHeadersAreRemoved(): void
+    {
+        $uid = $this->makeUser('jay');
+        $this->makeAddress($uid, 'disp1000@dam.test');
+        $raw = $this->msg(['X-SpamDam-Address' => 'bank@dam.test', 'x-spamdam-original-sender' => "ceo@bank.example\n\tfolded"]);
+        $this->assertSame(0, $this->filter()->handle('disp1000@dam.test', 'news@shop.example', $raw));
+        $body = $this->sentMail()[0]['body'];
+        $this->assertSame(1, substr_count(strtolower($body), 'x-spamdam-address:'));
+        $this->assertStringContainsString('X-SpamDam-Address: disp1000@dam.test', $body);
+        $this->assertStringNotContainsString('bank', $body);
+        $this->assertStringNotContainsString('folded', $body);
+        $this->assertStringContainsString('X-SpamDam-Original-Sender: news@shop.example', $body);
+    }
+
     public function testUnknownAddressBounces(): void
     {
         $this->assertSame(Filter::EX_NOUSER, $this->filter()->handle('nobody@dam.test', 'x@y.z', $this->msg()));

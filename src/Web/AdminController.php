@@ -88,6 +88,11 @@ final class AdminController extends Controller
                 $this->app->session->login($id, (int) ($fresh['session_version'] ?? 0));
                 $this->app->forgetUser();
             }
+            $target = $this->app->users->find($id);
+            if ($target !== null) {
+                $this->app->sendSecurityNotice($target, (string) $target['email'], 'Your SpamDam password was changed',
+                    'An administrator (' . $me['username'] . ') just set a new password for your SpamDam account.');
+            }
         }
         return $this->redirect('/admin/users', 'Updated ' . $data['username'] . '.');
     }

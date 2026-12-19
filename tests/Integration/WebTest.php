@@ -311,8 +311,12 @@ final class WebTest extends DbTestCase
         $this->assertSame('jay@real.example', self::$pdo->query("SELECT email FROM users WHERE id = $uid")->fetchColumn());
 
         $sent = $this->sentMail();
-        $this->assertCount(1, $sent);
+        $this->assertCount(2, $sent);
         $this->assertSame('new@real.example', end($sent[0]['args']));
+        // The current address is warned about the request.
+        $this->assertSame('jay@real.example', end($sent[1]['args']));
+        $this->assertStringContainsString('Subject: Change of your SpamDam forwarding address', $sent[1]['body']);
+        $this->assertStringContainsString('new@real.example', quoted_printable_decode($sent[1]['body']));
         preg_match('#/account/confirm-email\?t=([A-Za-z0-9_-]+)#', quoted_printable_decode($sent[0]['body']), $m);
 
         // Opening the link alone changes nothing; the button does.
@@ -322,6 +326,93 @@ final class WebTest extends DbTestCase
         $this->assertSame(200, $this->req('POST', '/account/confirm-email', ['token' => $m[1]])['status']);
         $this->assertSame('new@real.example', self::$pdo->query("SELECT email FROM users WHERE id = $uid")->fetchColumn());
         $this->assertSame(400, $this->req('GET', '/account/confirm-email?t=' . $m[1])['status']);
+        // And the old address is told that it no longer gets the mail.
+        $sent = $this->sentMail();
+        $this->assertCount(3, $sent);
+        $this->assertSame('jay@real.example', end($sent[2]['args']));
+        $this->assertStringContainsString('Subject: Your SpamDam forwarding address changed', $sent[2]['body']);
+    }
+
+    public function testPasswordResetCancelsPendingAddressChange(): void
+    {
+        // Someone with the password asks to forward the mail to their own inbox...
+        $uid = $this->makeUser('jay');
+        $this->login('jay');
+        $this->req('POST', '/account', ['first_name' => '', 'last_name' => '', 'email' => 'thief@evil.example', 'current_password' => 'correct horse battery']);
+        preg_match('#/account/confirm-email\?t=([A-Za-z0-9_-]+)#', quoted_printable_decode($this->sentMail()[0]['body']), $change);
+
+        // ...the owner resets the password...
+        $anon = tempnam(sys_get_temp_dir(), 'jar');
+        try {
+            $this->req('POST', '/forgot', ['email' => 'jay@real.example'], true, $anon);
+            $resetMail = array_values(array_filter($this->sentMail(), fn ($s) => str_contains($s['body'], 'Reset your SpamDam password')));
+            preg_match('#/reset\?t=([A-Za-z0-9_-]+)#', quoted_printable_decode($resetMail[0]['body']), $m);
+            $r = $this->req('POST', '/reset', ['token' => $m[1], 'password' => 'brand new password', 'password2' => 'brand new password'], true, $anon);
+            $this->assertSame(303, $r['status']);
+
+            // ...and the thief's confirmation link no longer works.
+            $this->assertSame(400, $this->req('GET', '/account/confirm-email?t=' . $change[1], [], false, $anon)['status']);
+            $this->assertSame(400, $this->req('POST', '/account/confirm-email', ['token' => $change[1]], true, $anon)['status']);
+        } finally {
+            @unlink($anon);
+        }
+        $this->assertSame('jay@real.example', self::$pdo->query("SELECT email FROM users WHERE id = $uid")->fetchColumn());
+        $last = $this->sentMail();
+        $last = end($last);
+        $this->assertSame('jay@real.example', end($last['args']));
+        $this->assertStringContainsString('Subject: Your SpamDam password was reset', $last['body']);
+    }
+
+    public function testPasswordChangeCancelsPendingAddressChangeAndNotifies(): void
+    {
+        $uid = $this->makeUser('jay');
+        $this->login('jay');
+        $this->req('POST', '/account', ['first_name' => '', 'last_name' => '', 'email' => 'other@real.example', 'current_password' => 'correct horse battery']);
+        preg_match('#/account/confirm-email\?t=([A-Za-z0-9_-]+)#', quoted_printable_decode($this->sentMail()[0]['body']), $change);
+
+        $r = $this->req('POST', '/account', ['first_name' => '', 'last_name' => '', 'email' => 'jay@real.example',
+            'new_password' => 'a whole new secret', 'new_password2' => 'a whole new secret', 'current_password' => 'correct horse battery']);
+        $this->assertSame(303, $r['status']);
+        $this->assertSame(400, $this->req('GET', '/account/confirm-email?t=' . $change[1])['status']);
+        $sent = $this->sentMail();
+        $last = end($sent);
+        $this->assertSame('jay@real.example', end($last['args']));
+        $this->assertStringContainsString('Subject: Your SpamDam password was changed', $last['body']);
+    }
+
+    public function testPasswordAndAddressChangeTogetherKeepsTheNewRequest(): void
+    {
+        $uid = $this->makeUser('jay');
+        $this->login('jay');
+        $r = $this->req('POST', '/account', ['first_name' => '', 'last_name' => '', 'email' => 'new@real.example',
+            'new_password' => 'a whole new secret', 'new_password2' => 'a whole new secret', 'current_password' => 'correct horse battery']);
+        $this->assertSame(303, $r['status']);
+        $confirm = array_values(array_filter($this->sentMail(), fn ($s) => end($s['args']) === 'new@real.example'));
+        $this->assertCount(1, $confirm);
+        preg_match('#/account/confirm-email\?t=([A-Za-z0-9_-]+)#', quoted_printable_decode($confirm[0]['body']), $m);
+        $this->assertSame(200, $this->req('POST', '/account/confirm-email', ['token' => $m[1]])['status']);
+        $this->assertSame('new@real.example', self::$pdo->query("SELECT email FROM users WHERE id = $uid")->fetchColumn());
+    }
+
+    public function testAdminPasswordChangeNotifiesUser(): void
+    {
+        $this->makeUser('root', true);
+        $uid = $this->makeUser('jay');
+        $this->login('root');
+        $r = $this->req('POST', "/admin/users/$uid", ['username' => 'jay', 'email' => 'jay@real.example', 'first_name' => '',
+            'last_name' => '', 'prefix' => 'disp', 'domain' => 'dam.test', 'password' => 'set by the admin', 'password2' => 'set by the admin']);
+        $this->assertSame(303, $r['status']);
+        $sent = $this->sentMail();
+        $this->assertCount(1, $sent);
+        $this->assertSame('jay@real.example', end($sent[0]['args']));
+        $this->assertStringContainsString('An administrator (root)', quoted_printable_decode($sent[0]['body']));
+    }
+
+    public function testPhpVersionIsNotAnnounced(): void
+    {
+        $r = $this->req('GET', '/login');
+        $this->assertSame(200, $r['status']);
+        $this->assertStringNotContainsStringIgnoringCase('X-Powered-By', $r['headers']);
     }
 
     public function testAdminCannotSetForwardingToSpamDamDomain(): void
