@@ -74,7 +74,7 @@ Users whose domain isn't in `domains` are moved to the first configured domain.
 
 4. **Import:**
    ```sh
-   sudo -u spamdam /opt/spamdam/bin/spamdam migrate-legacy \
+   sudo -u spamdam /usr/local/spamdam/bin/spamdam migrate-legacy \
        --legacy-dsn='mysql:host=localhost;dbname=OLD_DB' \
        --legacy-user=OLD_USER --legacy-password=OLD_PASSWORD
    ```
@@ -107,7 +107,7 @@ Users whose domain isn't in `domains` are moved to the first configured domain.
 2. Back up the database (`mysqldump --single-transaction spamdam > spamdam-backup.sql`).
 3. Update the code and dependencies:
    ```sh
-   cd /opt/spamdam
+   cd /usr/local/spamdam
    git pull
    composer install --no-dev --optimize-autoloader
    ```

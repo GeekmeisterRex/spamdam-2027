@@ -8,8 +8,8 @@ environment variable to use another path. Start from
 The file contains the database password, so keep it private:
 
 ```sh
-chown root:spamdam /opt/spamdam/config/spamdam.php
-chmod 640 /opt/spamdam/config/spamdam.php
+chown root:spamdam /usr/local/spamdam/config/spamdam.php
+chmod 640 /usr/local/spamdam/config/spamdam.php
 ```
 
 ## Settings

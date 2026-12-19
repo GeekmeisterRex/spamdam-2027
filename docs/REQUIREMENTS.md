@@ -34,7 +34,7 @@ What each one is for is explained in the [README](../README.md#recommended-apach
 
 | Account | Used by | Needs |
 |---|---|---|
-| `spamdam` system user and group | Postfix `pipe` transport runs `bin/spamdam-filter` as this user | Read `/opt/spamdam` and `config/spamdam.php`. No shell, no home directory, never root. |
+| `spamdam` system user and group | Postfix `pipe` transport runs `bin/spamdam-filter` as this user | Read `/usr/local/spamdam` and `config/spamdam.php`. No shell, no home directory, never root. |
 | PHP-FPM pool user (e.g. `www-data`) | Web UI | Member of the `spamdam` group so it can read the config. |
 | MySQL `spamdam` | Web UI, CLI, and the filter unless `spamdam_filter` is set up | `SELECT, INSERT, UPDATE, DELETE` on `spamdam.*`. Schema changes are done by an admin account, not this one. |
 | MySQL `spamdam_filter` (optional, recommended) | Mail filter, via `db_filter` in the config | Only the tables and columns mail handling needs; GRANTs in [INSTALL step 4](INSTALL.md#4-database). Can't read password hashes or change users. |

@@ -112,7 +112,7 @@ mysqldump --single-transaction --routines spamdam | gzip > /var/backups/spamdam-
 |---|---|
 | Mail to a valid address is rejected with `550 5.1.1` | `postmap -q ADDRESS proxy:mysql:/etc/postfix/spamdam/recipients.cf` should print `OK`. If not: credentials in `recipients.cf`, or the column `GRANT`. Check `postconf relay_recipient_maps` too. |
 | Mail is rejected with `Relay access denied` | The domain is missing from `relay_domains`. |
-| Mail sits in the queue with `status=deferred (temporary failure)` | Run the filter by hand as the pipe user: `sudo -u spamdam /opt/spamdam/bin/spamdam-filter disp1000@spamdam.example.com test@example.org < some.eml; echo $?`. Exit 75 means a config or database problem; the error is printed. |
+| Mail sits in the queue with `status=deferred (temporary failure)` | Run the filter by hand as the pipe user: `sudo -u spamdam /usr/local/spamdam/bin/spamdam-filter disp1000@spamdam.example.com test@example.org < some.eml; echo $?`. Exit 75 means a config or database problem; the error is printed. |
 | `Permission denied` on `config/spamdam.php` | The `spamdam` user and the PHP-FPM user must both be in group `spamdam`, and the file mode is `640`. |
 | Web UI shows "Your session expired" on every form | The site must be on HTTPS (the cookie is `Secure`). For local HTTP testing only, set `security.cookie_secure => false`. |
 | Every page returns 404 except `/` | `mod_rewrite` isn't enabled, or `AllowOverride`/`<Directory>` doesn't match the install path. |

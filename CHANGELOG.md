@@ -8,6 +8,11 @@ See [README](README.md#what-changed-from-003) for the full comparison.
 **Upgrade note:** coming from 0.03, follow [docs/UPGRADING.md](docs/UPGRADING.md#from-spamdam-003-2002).
 The mail system changes from sendmail to Postfix, and address expiry is now enforced.
 
+### Install location moved to /usr/local (December 2026)
+
+- The default install directory is now `/usr/local/spamdam` instead of `/opt/spamdam`, in the Apache vhost (`deploy/apache/spamdam.conf`), the Postfix pipe transport (`deploy/postfix/master.cf.snippet`) and all docs.
+- **Action needed** only if you already installed this rewrite under `/opt/spamdam`: move it (`mv /opt/spamdam /usr/local/spamdam`), then update `DocumentRoot` and `<Directory>` in your Apache site, the `argv=` path in Postfix `master.cf`, and the path in `/etc/cron.d/spamdam`. Reload Apache and Postfix.
+
 ### Verified senders for "address closed" replies (December 2026)
 
 - Flare-link replies now only go to senders that this server verified with SPF (for the sender's exact domain) or DKIM (for the sender's domain or a parent of it), read from `Authentication-Results` headers with your own authserv-id. Replies to forged senders (backscatter) could get the server blocklisted.

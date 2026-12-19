@@ -98,7 +98,7 @@ a2enconf php8.3-fpm
 For a test box with Postfix, Apache, PHP 8.1+ and MariaDB already installed:
 
 ```sh
-git clone https://github.com/GeekmeisterRex/spamdam-2027.git /opt/spamdam && cd /opt/spamdam
+git clone https://github.com/GeekmeisterRex/spamdam-2027.git /usr/local/spamdam && cd /usr/local/spamdam
 composer install --no-dev -o
 mysql -e 'CREATE DATABASE spamdam CHARACTER SET utf8mb4' && mysql spamdam < sql/schema.sql
 cp config/spamdam.example.php config/spamdam.php   # then edit it
