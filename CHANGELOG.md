@@ -8,6 +8,12 @@ See [README](README.md#what-changed-from-003) for the full comparison.
 **Upgrade note:** coming from 0.03, follow [docs/UPGRADING.md](docs/UPGRADING.md#from-spamdam-003-2002).
 The mail system changes from sendmail to Postfix, and address expiry is now enforced.
 
+### PHP 8.6 compatibility (December 2026)
+
+- Tested on PHP 8.6.1 and 8.3 with MariaDB 12.3 and Apache 2.4.72; all tests pass.
+- The web UI no longer changes `session.sid_length`, `session.sid_bits_per_character` or `session.use_only_cookies`. PHP 8.4+ deprecates this, and with `display_errors` on the notice broke every page. Session IDs are now PHP's default 128-bit IDs.
+- PHPUnit upgraded from 10.5 (no longer supported) to 12.5. The suite now fails on deprecations, notices and warnings.
+
 ### Security and bug fixes from the December 2026 review
 
 - Role names (`admin@`, `postmaster@`, `hostmaster@`, `webmaster@`, `abuse@`, ...) can't be created as disposable addresses.

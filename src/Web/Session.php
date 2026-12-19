@@ -15,10 +15,11 @@ final class Session
         if (session_status() === PHP_SESSION_ACTIVE) {
             return;
         }
+        // Only use_strict_mode is set here. PHP 8.4+ deprecates changing
+        // session.sid_length, session.sid_bits_per_character and
+        // session.use_only_cookies; their defaults (128-bit IDs, cookies only)
+        // are what we want anyway.
         ini_set('session.use_strict_mode', '1');
-        ini_set('session.use_only_cookies', '1');
-        ini_set('session.sid_length', '48');
-        ini_set('session.sid_bits_per_character', '6');
         session_name($this->secure ? '__Host-spamdam' : 'spamdam');
         session_set_cookie_params([
             'lifetime' => 0,

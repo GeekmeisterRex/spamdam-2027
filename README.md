@@ -125,6 +125,10 @@ composer install
 vendor/bin/phpunit
 ```
 
+The test suite uses PHPUnit 12, so it needs PHP 8.3 or newer (production
+installs with `--no-dev` still run on 8.1+). It fails on any PHP deprecation,
+notice or warning, so running it on a new PHP release shows what needs fixing.
+
 Integration tests need a MySQL/MariaDB database they can wipe; by default
 `spamdam_test` with user `spamdam_test`/`test` (see `phpunit.xml.dist`). They
 use a fake sendmail (`tests/fixtures/fake-sendmail`) and PHP's built-in server.
