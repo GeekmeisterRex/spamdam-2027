@@ -34,7 +34,7 @@ final class Filter
     public function handle(string $recipient, string $sender, string $raw): int
     {
         $recipient = strtolower(trim($recipient));
-        $row = $this->addresses->findForDelivery($recipient);
+        $row = $this->findAddress($recipient);
         if ($row === null) {
             $this->lastDisposition = 'unknown';
             return self::EX_NOUSER;
@@ -46,8 +46,6 @@ final class Filter
         if ($row['expires_on'] !== null && $row['expires_on'] < $today) {
             $state = 'disabled';
         }
-
-        $this->addresses->recordHit((int) $row['id'], $today);
 
         switch ($state) {
             case 'active':
@@ -62,10 +60,42 @@ final class Filter
                 $disposition = 'discarded' . ($state !== $row['state'] ? '-expired' : '');
                 $ok = true;
         }
-
-        $this->log($row, $disposition, $sender, $message, $raw);
         $this->lastDisposition = $disposition;
+
+        // The message has been dealt with. A failure from here on must not make
+        // Postfix retry, or the owner gets the same message again on every retry.
+        if ($ok) {
+            try {
+                $this->addresses->recordHit((int) $row['id'], $today);
+                $this->log($row, $disposition, $sender, $message, $raw);
+            } catch (\Throwable $e) {
+                error_log('spamdam-filter: delivered, but could not record it: ' . $e->getMessage());
+            }
+        }
         return $ok ? self::EX_OK : self::EX_TEMPFAIL;
+    }
+
+    /**
+     * Exact match first. If Postfix's recipient_delimiter is in use, Postfix
+     * accepts user+ext@domain when user@domain exists, so fall back to that.
+     * @return array<string,mixed>|null
+     */
+    private function findAddress(string $recipient): ?array
+    {
+        $row = $this->addresses->findForDelivery($recipient);
+        $delim = (string) $this->config->get('mail.recipient_delimiter', '+');
+        $at = strrpos($recipient, '@');
+        if ($row !== null || $delim === '' || $at === false) {
+            return $row;
+        }
+        $local = substr($recipient, 0, $at);
+        $domain = substr($recipient, $at);
+        // Postfix allows several delimiter characters; it splits at the first one found.
+        $cut = strcspn($local, $delim);
+        if ($cut === 0 || $cut === strlen($local)) {
+            return null;
+        }
+        return $this->addresses->findForDelivery(substr($local, 0, $cut) . $domain);
     }
 
     /** @param array<string,mixed> $row */
@@ -188,7 +218,11 @@ final class Filter
             $entry['headers'] = $message->headerBlock();
         }
         if ($row['logging'] === 'spool') {
-            $entry['raw_message'] = $raw;
+            $cap = (int) $this->config->get('retention.raw_message_max_bytes', 10 * 1024 * 1024);
+            $entry['raw_message'] = strlen($raw) <= $cap ? $raw : null;
+            if ($entry['raw_message'] === null) {
+                $entry['disposition'] .= '-toobig';
+            }
         }
         $this->deliveries->record($entry);
     }

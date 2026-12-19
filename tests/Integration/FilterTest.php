@@ -157,4 +157,97 @@ final class FilterTest extends DbTestCase
         unlink($cfg);
         $this->assertSame(75, $run('disp1000@dam.test'));
     }
+
+    public function testLoggingFailureAfterForwardDoesNotCauseRetry(): void
+    {
+        $this->makeAddress($this->makeUser('jay'), 'disp1000@dam.test');
+        self::$pdo->exec('RENAME TABLE deliveries TO deliveries_off');
+        try {
+            $code = $this->filter()->handle('disp1000@dam.test', 'news@shop.example', $this->msg());
+        } finally {
+            self::$pdo->exec('RENAME TABLE deliveries_off TO deliveries');
+        }
+        $this->assertSame(Filter::EX_OK, $code);
+        $this->assertCount(1, $this->sentMail());
+    }
+
+    public function testAddressExtensionReachesBaseAddress(): void
+    {
+        $uid = $this->makeUser('jay');
+        $this->makeAddress($uid, 'disp1000@dam.test');
+        $this->makeAddress($uid, 'shop+news@dam.test');
+        $f = $this->filter();
+        $this->assertSame(Filter::EX_OK, $f->handle('disp1000+deals@dam.test', 'news@shop.example', $this->msg()));
+        $this->assertSame('forwarded', $f->lastDisposition);
+        // An address that itself contains the delimiter still matches exactly.
+        $this->assertSame(Filter::EX_OK, $f->handle('shop+news@dam.test', 'news@shop.example', $this->msg()));
+        $this->assertSame(Filter::EX_NOUSER, $f->handle('nobody+x@dam.test', 'news@shop.example', $this->msg()));
+        $this->assertCount(2, $this->sentMail());
+    }
+
+    public function testExtensionFallbackCanBeTurnedOff(): void
+    {
+        $this->makeAddress($this->makeUser('jay'), 'disp1000@dam.test');
+        $cfg = $this->configArray();
+        $cfg['mail']['recipient_delimiter'] = '';
+        $c = new \SpamDam\Config($cfg);
+        $f = new Filter($c, new AddressRepo(self::$pdo), new DeliveryRepo(self::$pdo), new FlareRepo(self::$pdo),
+            new Sendmail((string) $c->get('mail.sendmail_path')));
+        $this->assertSame(Filter::EX_NOUSER, $f->handle('disp1000+deals@dam.test', 'news@shop.example', $this->msg()));
+    }
+
+    public function testSpoolSkipsOversizedMessages(): void
+    {
+        $this->makeAddress($this->makeUser('jay'), 'spool@dam.test', 'disabled', 'spool');
+        $cfg = $this->configArray();
+        $cfg['retention'] = ['raw_message_max_bytes' => 50];
+        $c = new \SpamDam\Config($cfg);
+        $f = new Filter($c, new AddressRepo(self::$pdo), new DeliveryRepo(self::$pdo), new FlareRepo(self::$pdo),
+            new Sendmail((string) $c->get('mail.sendmail_path')));
+        $f->handle('spool@dam.test', 'x@y.z', $this->msg());
+        $row = self::$pdo->query('SELECT disposition, raw_message IS NULL AS no_raw FROM deliveries')->fetch();
+        $this->assertSame(['disposition' => 'discarded-toobig', 'no_raw' => 1], ['disposition' => $row['disposition'], 'no_raw' => (int) $row['no_raw']]);
+    }
+
+    public function testAutomatedHeaderWithSpaceBeforeColonIsRecognised(): void
+    {
+        $this->makeAddress($this->makeUser('jay'), 'closed@dam.test', 'webform');
+        $raw = "From: bot@x.example\nAuto-Submitted : auto-replied\nSubject: Out of office\n\nAway\n";
+        $f = $this->filter();
+        $f->handle('closed@dam.test', 'bot@x.example', $raw);
+        $this->assertSame('discarded-automated', $f->lastDisposition);
+        $this->assertSame([], $this->sentMail());
+    }
+
+    public function testFlareLinkStopsWorkingWhenAddressChanges(): void
+    {
+        $uid = $this->makeUser('jay');
+        $aid = $this->makeAddress($uid, 'closed@dam.test', 'webform');
+        $repo = new FlareRepo(self::$pdo);
+        $token = $repo->issue($aid, 7);
+        $this->assertNotNull($repo->findUsable($token, 3));
+        self::$pdo->exec("UPDATE addresses SET state = 'disabled' WHERE id = $aid");
+        $this->assertNull($repo->findUsable($token, 3));
+        self::$pdo->exec("UPDATE addresses SET state = 'webform', expires_on = UTC_DATE() - INTERVAL 1 DAY WHERE id = $aid");
+        $this->assertNull($repo->findUsable($token, 3));
+    }
+
+    public function testFilterScriptBouncesOversizedMessages(): void
+    {
+        $this->makeAddress($this->makeUser('jay'), 'disp1000@dam.test');
+        $cfg = $this->configArray();
+        $cfg['mail']['max_message_bytes'] = 100;
+        $file = $this->mailDir . '/config.php';
+        file_put_contents($file, '<?php return ' . var_export($cfg, true) . ';');
+        $p = proc_open([dirname(__DIR__, 2) . '/bin/spamdam-filter', 'disp1000@dam.test', 'x@y.z'],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes,
+            null, ['SPAMDAM_CONFIG' => $file, 'FAKE_SENDMAIL_DIR' => $this->mailDir, 'PATH' => getenv('PATH')]);
+        fwrite($pipes[0], $this->msg() . str_repeat("x\n", 200));
+        fclose($pipes[0]);
+        $out = stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        $this->assertSame(65, proc_close($p));
+        $this->assertStringContainsString('5.3.4', $out);
+        $this->assertSame([], $this->sentMail());
+    }
 }

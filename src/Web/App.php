@@ -88,6 +88,8 @@ final class App
             ['POST', '#^/reset$#',                    [$auth, 'reset']],
             ['GET',  '#^/account$#',                  [$auth, 'accountForm']],
             ['POST', '#^/account$#',                  [$auth, 'account']],
+            ['GET',  '#^/account/confirm-email$#',    [$auth, 'confirmEmailForm']],
+            ['POST', '#^/account/confirm-email$#',    [$auth, 'confirmEmail']],
             ['GET',  '#^/addresses/new$#',            [$addr, 'newForm']],
             ['POST', '#^/addresses$#',                [$addr, 'create']],
             ['GET',  '#^/addresses/(\d+)/edit$#',     [$addr, 'editForm']],
@@ -133,7 +135,13 @@ final class App
     {
         if (!$this->userLoaded) {
             $id = $this->session->userId();
-            $this->currentUser = $id !== null ? $this->users->find($id) : null;
+            $user = $id !== null ? $this->users->find($id) : null;
+            if ($user !== null && (int) $user['session_version'] !== $this->session->userVersion()) {
+                // The password changed since this session logged in.
+                $this->session->logout();
+                $user = null;
+            }
+            $this->currentUser = $user;
             $this->userLoaded = true;
         }
         return $this->currentUser;

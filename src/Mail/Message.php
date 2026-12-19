@@ -45,7 +45,7 @@ final class Message
     {
         foreach ($this->headers as $h) {
             $colon = strpos($h, ':');
-            if ($colon !== false && strcasecmp(substr($h, 0, $colon), $name) === 0) {
+            if ($colon !== false && strcasecmp(rtrim(substr($h, 0, $colon), " \t"), $name) === 0) {
                 return trim(preg_replace('/\n[ \t]+/', ' ', substr($h, $colon + 1)));
             }
         }

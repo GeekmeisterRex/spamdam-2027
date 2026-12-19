@@ -16,12 +16,21 @@ exploitable security holes.
 | 0.03 data | Becomes | Notes |
 |---|---|---|
 | `user` | `users` | Usernames, prefixes and domains are lowercased. |
-| Passwords (unsalted MD5) | `legacy-md5:<hash>` | Users log in with their old password; it is re-hashed with PHP's `password_hash()` (bcrypt) at that moment. Accounts with a blank or malformed old hash can't log in and must use "Forgot your password?". |
+| Passwords (unsalted MD5) | `legacy-md5-bcrypt:<bcrypt of the MD5>` | The old MD5 is wrapped in bcrypt at import, so the new database never holds crackable MD5 hashes. Users log in with their old password; it is re-hashed with PHP's `password_hash()` at that moment. Accounts with a blank or malformed old hash can't log in and must use "Forgot your password?". If you ran an earlier build that stored plain `legacy-md5:` hashes, `bin/spamdam maintenance` wraps them. |
 | `rights.Admin` | `users.is_admin` | |
 | `email` | `addresses` | `Active` `true`/`false`/`webform` become `active`/`disabled`/`webform`. Addresses are lowercased. |
 | `email.Expires` (`m/d/Y` or `0`) | `expires_on` (date or empty) | `0` and unparseable values become "never". **Expiry was never enforced in 0.03 and now is**, so addresses with a past date start dropping mail. Review them before cutover (query below). |
 | `stats` | `daily_stats` | Hit counts per address per day. |
 | `counter.Emailnum` | `counters.address` | New addresses continue the old numbering. |
+
+### What is skipped
+
+`migrate-legacy` lists every skipped row at the end of its report, so you can fix them by hand:
+
+- users with an invalid forwarding address, one on a SpamDam domain, or a username or email already taken (including by users you created before migrating);
+- addresses that aren't valid, use a reserved name such as `admin@` or `postmaster@`, are on a domain not in `domains`, or already exist.
+
+Users whose domain isn't in `domains` are moved to the first configured domain.
 
 ### What doesn't carry over
 

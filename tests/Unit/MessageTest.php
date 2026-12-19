@@ -63,4 +63,11 @@ final class MessageTest extends TestCase
         $this->assertSame('joe@example.com', Message::extractAddress('joe@example.com (Joe)'));
         $this->assertNull(Message::extractAddress('nobody'));
     }
+
+    public function testHeaderNameMayHaveSpaceBeforeColon(): void
+    {
+        $m = Message::parse("Auto-Submitted : auto-replied\nSubject:\tHi\n\nx");
+        $this->assertSame('auto-replied', $m->header('Auto-Submitted'));
+        $this->assertSame('Hi', $m->header('Subject'));
+    }
 }

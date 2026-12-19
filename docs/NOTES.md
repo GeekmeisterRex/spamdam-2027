@@ -48,7 +48,10 @@ is sent **from SpamDam's own address** with the visitor's address in
 - **Passwords:** `password_hash()` with PHP's default algorithm (bcrypt today), at least 10 characters, re-hashed automatically when PHP's default gets stronger.
 - **Sessions:** server-side PHP sessions; cookie `__Host-spamdam`, `Secure`, `HttpOnly`, `SameSite=Lax`, strict mode, new ID at login, idle timeout.
 - **CSRF:** every POST, including login and the flare form, needs the session's token.
-- **Brute force:** 5 failed logins per account (20 per IP) in 15 minutes locks further attempts for that window. Password-reset requests are throttled the same way.
+- **Brute force:** 5 failed logins per account (20 per IP) in 15 minutes locks further attempts for that window. Password-reset requests are throttled the same way. The flip side: anyone who knows a username can keep that account locked out by failing on purpose, and behind a proxy without `mod_remoteip` every visitor shares one IP, so 20 failures lock everyone out. Lower `login_max_attempts` or shorten the window to taste, and enable `mod_remoteip` behind a proxy.
+- **Password changes end sessions:** a password reset, a password change on the account page, or an admin setting a password logs that user out everywhere else.
+- **Forwarding address changes** made by users need a confirmation link sent to the new address, and can never point at a SpamDam domain (no mail loops). The pipe transport's `D` flag stops any loop that slips through.
+- **Reserved names:** nobody can create `admin@`, `postmaster@`, `hostmaster@`, `webmaster@`, `abuse@` and similar role addresses, so a user can't receive certificate-authority domain-validation mail or mail meant for the operator.
 - **Password reset:** the response never reveals whether an address has an account; links are single-use and expire after one hour.
 - **Authorization:** every address, log and log-entry query includes the logged-in user's id; admin pages check `is_admin`. Admins can't delete themselves or remove their own admin rights.
 - **Output:** all template output is HTML-escaped; Apache sends a CSP that forbids inline script and third-party content.
@@ -91,7 +94,6 @@ mysqldump --single-transaction --routines spamdam | gzip > /var/backups/spamdam-
 - No two-factor authentication yet.
 - No self-service sign-up; admins create users.
 - One shared number sequence for generated addresses, and opening the **New address** page uses up a number even if you cancel (as 0.03 did).
-- If Postfix retries a message after a temporary failure, its hit is counted twice.
 - The UI is English only, and times are shown in UTC.
 - Schema migrations are applied by hand (see [UPGRADING.md](UPGRADING.md#between-spamdam-2027-releases)).
 - Only Apache and Postfix configs are provided.

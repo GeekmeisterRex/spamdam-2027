@@ -30,11 +30,12 @@ final class FlareRepo
             return null;
         }
         $st = $this->db->prepare(
-            'SELECT f.id AS token_id, f.uses, a.id AS address_id, a.address, u.email AS owner_email
+            "SELECT f.id AS token_id, f.uses, a.id AS address_id, a.address, u.email AS owner_email
                FROM flare_tokens f
                JOIN addresses a ON a.id = f.address_id
                JOIN users u ON u.id = a.user_id
-              WHERE f.token_hash = ? AND f.expires_at > UTC_TIMESTAMP() AND f.uses < ?'
+              WHERE f.token_hash = ? AND f.expires_at > UTC_TIMESTAMP() AND f.uses < ?
+                AND a.state = 'webform' AND (a.expires_on IS NULL OR a.expires_on >= UTC_DATE())"
         );
         $st->execute([Tokens::hash($token), $maxUses]);
         return $st->fetch() ?: null;

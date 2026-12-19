@@ -48,6 +48,13 @@ try {
                 }
             }
             $domain = $opts['domain'] ?? ($config->domains()[0] ?? '');
+            $problem = SpamDam\Validate::forwardingProblem($opts['email'], $config->domains());
+            if ($problem !== null) {
+                throw new RuntimeException($problem);
+            }
+            if (!in_array(strtolower($domain), $config->domains(), true)) {
+                throw new RuntimeException("--domain must be one of the configured domains");
+            }
             $pw = prompt_hidden('Password (10+ characters): ');
             if (mb_strlen($pw) < 10) {
                 throw new RuntimeException('Password too short');
@@ -66,7 +73,7 @@ try {
             }
             $old = new PDO($opts['legacy-dsn'], $opts['legacy-user'] ?? null, $opts['legacy-password'] ?? null,
                 [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
-            $report = (new Migrator($old, Database::connect($config)))->run();
+            $report = (new Migrator($old, Database::connect($config), $config->domains()))->run();
             foreach ($report as $line) {
                 echo $line, "\n";
             }
@@ -82,7 +89,12 @@ try {
             (new FlareRepo($db))->purge();
             (new Auth($db, new UserRepo($db)))->purge();
             $db->exec('DELETE FROM password_resets WHERE expires_at < UTC_TIMESTAMP() - INTERVAL 1 DAY');
+            $db->exec('DELETE FROM email_changes WHERE expires_at < UTC_TIMESTAMP() - INTERVAL 1 DAY');
+            $wrapped = (new Auth($db, new UserRepo($db)))->wrapRawLegacyHashes();
             echo "Removed $n old log entries\n";
+            if ($wrapped > 0) {
+                echo "Wrapped $wrapped old MD5 password hashes in bcrypt\n";
+            }
             break;
 
         default:

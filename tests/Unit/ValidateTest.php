@@ -49,4 +49,27 @@ final class ValidateTest extends TestCase
         $this->assertNull(Migrator::legacyDate('0000-00-00'));
         $this->assertNull(Migrator::legacyDate('13/40/2003'));
     }
+
+    public function testReservedLocalParts(): void
+    {
+        foreach (['admin', 'Postmaster', 'hostmaster+x', 'webmaster', 'abuse', 'spamdam-bounces'] as $l) {
+            $this->assertTrue(Validate::isReservedLocalPart($l), $l);
+        }
+        foreach (['disp1000', 'admins', 'my.admin', 'shop+admin'] as $l) {
+            $this->assertFalse(Validate::isReservedLocalPart($l), $l);
+        }
+    }
+
+    public function testForwardingProblem(): void
+    {
+        $this->assertNull(Validate::forwardingProblem('me@real.example', ['dam.test']));
+        $this->assertNotNull(Validate::forwardingProblem('me@DAM.test', ['dam.test']));
+        $this->assertNotNull(Validate::forwardingProblem('not an address', ['dam.test']));
+    }
+
+    public function testDummyHashMatchesDefaultCost(): void
+    {
+        $default = password_get_info(password_hash('x', PASSWORD_DEFAULT))['options'];
+        $this->assertSame($default, password_get_info(\SpamDam\Web\Auth::dummyHash())['options']);
+    }
 }

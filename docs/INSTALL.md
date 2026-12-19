@@ -60,6 +60,22 @@ SQL
 
 The column grant must run after the schema exists.
 
+Optional but recommended: give the mail filter its own account, so a bug in
+mail handling can't touch passwords or user settings. Then set `db_filter` in
+the config (step 5).
+
+```sh
+mysql <<'SQL'
+CREATE USER 'spamdam_filter'@'localhost' IDENTIFIED BY 'FILTER-PASSWORD';
+GRANT SELECT ON spamdam.addresses TO 'spamdam_filter'@'localhost';
+GRANT SELECT (id, email, username) ON spamdam.users TO 'spamdam_filter'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON spamdam.daily_stats TO 'spamdam_filter'@'localhost';
+GRANT INSERT ON spamdam.deliveries TO 'spamdam_filter'@'localhost';
+GRANT SELECT, INSERT ON spamdam.flare_tokens TO 'spamdam_filter'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON spamdam.autoreplies TO 'spamdam_filter'@'localhost';
+SQL
+```
+
 ## 5. Configuration
 
 ```sh
@@ -100,7 +116,9 @@ postmap /etc/postfix/spamdam/transport /etc/postfix/spamdam/virtual
 Then:
 
 - Append [`deploy/postfix/master.cf.snippet`](../deploy/postfix/master.cf.snippet) to `/etc/postfix/master.cf`.
-- Merge [`deploy/postfix/main.cf.snippet`](../deploy/postfix/main.cf.snippet) into `/etc/postfix/main.cf`. If you already have `relay_domains`, `virtual_alias_maps` or `smtpd_recipient_restrictions`, add to them instead of replacing them. List every disposable domain in `relay_domains`.
+- Merge [`deploy/postfix/main.cf.snippet`](../deploy/postfix/main.cf.snippet) into `/etc/postfix/main.cf`. **Don't paste it over existing settings:** if you already have `relay_domains`, `virtual_alias_maps` or `smtpd_recipient_restrictions`, add to them instead of replacing them, or you lose whatever spam and relay checks were there. List every disposable domain in `relay_domains`.
+- Check `postconf recipient_delimiter`. Debian and Ubuntu set it to `+`. Set `mail.recipient_delimiter` in the SpamDam config to the same value (or `''` if it's empty), so mail to `disp1000+shop@` is delivered rather than bounced.
+- Check `postconf message_size_limit` (default about 10 MB) is below `mail.max_message_bytes` (30 MB).
 - Do **not** put the disposable domain in `mydestination`.
 
 ```sh

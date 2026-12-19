@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS users (
     is_admin      TINYINT(1)   NOT NULL DEFAULT 0,
     prefix        VARCHAR(32)  NOT NULL DEFAULT 'disp',
     domain        VARCHAR(253) NOT NULL,
+    -- Bumped when the password changes; sessions from before that stop working.
+    session_version INT UNSIGNED NOT NULL DEFAULT 0,
     created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uq_users_username (username),
@@ -91,6 +93,18 @@ CREATE TABLE IF NOT EXISTS password_resets (
     used_at    DATETIME NULL,
     UNIQUE KEY uq_reset_token (token_hash),
     CONSTRAINT fk_resets_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- A new forwarding address waits here until the link sent to it is opened.
+CREATE TABLE IF NOT EXISTS email_changes (
+    id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    user_id    INT UNSIGNED NOT NULL,
+    new_email  VARCHAR(254) NOT NULL,
+    token_hash CHAR(64) CHARACTER SET ascii NOT NULL,
+    expires_at DATETIME NOT NULL,
+    used_at    DATETIME NULL,
+    UNIQUE KEY uq_email_change_token (token_hash),
+    CONSTRAINT fk_email_changes_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS login_attempts (
