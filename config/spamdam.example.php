@@ -52,7 +52,7 @@ return [
     ],
 
     'security' => [
-        // Failed logins allowed per account and per IP in the window below.
+        // Failed logins allowed per account in the window below (an IP gets four times this).
         'login_max_attempts'   => 5,
         'login_window_minutes' => 15,
         // Session idle timeout.

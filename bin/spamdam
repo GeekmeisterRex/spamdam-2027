@@ -115,7 +115,8 @@ try {
                              Create an administrator. Prompts for the password.
               migrate-legacy --legacy-dsn=DSN [--legacy-user=U] [--legacy-password=P]
                              Copy users, addresses and stats from a SpamDam 0.03 database.
-              maintenance    Trim old logs, flare links and login attempts. Run daily from cron.
+              maintenance    Trim old logs and stored messages, expired flare, reset and
+                             email-confirmation links, and login attempts. Run daily from cron.
 
             TXT;
     }
