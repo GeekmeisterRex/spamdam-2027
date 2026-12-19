@@ -1,0 +1,88 @@
+###############################################
+How to check out spamdam (if using tcsh):
+
+This assumes /usr/local/spamdam is your installation path, and
+/var/www/html is your web root.  Modify accordingly for your settings:
+
+cd /usr/local
+mkdir spamdam
+
+setenv CVS_RSH ssh
+setenv CVSROOT username@cvs.spamdam.sf.net:/cvsroot/spamdam
+cvs checkout spamdam
+
+mv spamdam spamdam-versionnumber
+ln -s spamdam-versionnumber spamdam-default
+
+cd spamdam-default
+./configure.pl
+
+Configuration will prompt you to do additional manual setup, including:
+  ln -s /usr/local/spamdam/spamdam-default/web /var/www/html/spamdam
+  mkdir /etc/spamdam
+  [modify /etc/mail/sendmail.mc]
+  service sendmail restart
+  ln -s /usr/local/spamdam/spamdam-default/scripts/spamdam-mail-filter.pl /etc/smrsh/smrsh-mailfilt
+
+After setup you can go to:
+
+  http://yourservername.com/spamdam/index.html
+
+and login using the settings you provided to the configration script	
+
+###############################################
+Directory structure:
+
+*** web:
+
+Contains all files which apache should be able to read.  This includes
+.php scripts, as well as .html which is read directly from Apache
+(except that no such .html files exist yet).
+
+Typically a symlink is installed in /var/www/html to point to this
+directory.
+
+*** libhtml:
+
+Contains html files used as templates (or otherwise) by PHP.  (Any
+html files read directly by apache should be in 'web' instead).
+
+*** libphp:
+
+Contains PHP library files
+
+*** scripts:
+
+Contains the various perl scripts for maintenance and operation of
+Spamdam.  Does not contain scripts which are read by apache (these
+live in 'web').
+
+*** configure.pl:
+
+Installs and configures spamdam.
+
+*** spamdam.config:
+
+Configuration file for spamdam, created by configure.pl
+
+
+################################################
+
+Sendflare URLs
+
+The sendflare URL must either encode or reference the following:
+  The original email address of the bounced message
+  An expiration date for the URL
+  A unique identifier so that we can limit the number of times it is used
+
+It must not be possible for an outside person to construct a valid
+sendflare URL.
+
+Here's how it's done:
+ *  When mail arrives for a given address, generate a new random cookie
+    unless there is already a cookie for the combination of that address
+    and that day.  Throw away any cookies older than 7 days.
+ *  Include the random key for that day in the sendflare URL
+ *  On receipt of email to a webform address, lookup the cookie in the
+    database.  If there is a match, allow the user to enter the flare, 
+    and send it to the email address for that cookie.

@@ -1,0 +1,66 @@
+<!-- start display-row.html -->
+<table bgcolor='white' cellpadding=1 cellspacing=1 WIDTH=100%>
+	<tr>
+	<td align=left>
+	    <!-- Place Holder -->
+	</td>
+	<td  align=left>
+	    <b>Email:</b>
+	</td>
+	<td align=left>
+	    <b>Active: </b>
+	</td>
+	<td align=left>
+	    <b>Log: </b>
+	</td>
+	<td align=left>
+	    <b>Hits: </b>
+	</td>
+	<td align=left>
+	    <b>Updated: </b>
+	</td>
+	<td align=left>
+	    <b>Created: </b>
+	</td>
+	<td  align=left>
+	    <b>Exp: </b>
+	</td>
+	<td  align=left>
+	    <b>Desc:</b>
+	</td>
+	</tr>
+<!-- BEGIN row -->
+<tr bgcolor='{COLOR}' WIDTH=100%>
+	<td align=left WIDTH=100>
+	    <a href='./editemail.php?fid={FID}'><b>Edit</b></a>
+	    <a href='./display.php?action=delete&fid={FID}'><b>Delete</b></a>
+	</td>
+	<td align=left>
+	    <a href="mailto:{EMAIL}">{EMAIL}</a> 
+        </td>
+	<td align=left>
+	    {ACTIVE}
+	</td>
+	<td>
+	    {LOGGING}
+	</td>
+	<td>
+	    {HITS}
+	</td>
+	<td>
+	    {UPDATED}
+	</td>
+	<td>
+	    {CREATED}
+	</td>
+	<td>
+	    {EXPIRES}
+	</td>
+	<td align=left>
+	    {DESC}
+	</td>
+</tr>
+<!-- END row -->
+</table>
+<!-- end dislpay-row.html -->
+

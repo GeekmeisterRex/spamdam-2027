@@ -1,0 +1,131 @@
+	<TABLE WIDTH=100% ALIGN=CENTER>
+	<TR><TD ALIGN=CENTER WIDTH=100%>
+	<TABLE BORDER=0 CELLSPACING=0 CELLPADDING=2 BGCOLOR=Blue>
+	       <TR><TD>
+	       	       <TABLE BORDER=0 CELLSPACING=2 CELLPADDING=0
+		       BGCOLOR=White>
+			    <FORM NAME=AddEmail METHOD=POST action=display.php?action=addemail>
+			      <TR>
+				<TD>
+				    Disposable Email:
+				</TD>
+			        <TD>
+			            <INPUT TYPE='TEXT' NAME='Email'
+				    SIZE='30' VALUE='{EMAIL}'>	
+				</TD>
+			      </TR>
+			      <TR>
+			        <TD COLSPAN=2 ALIGN='center'>
+				Note: Expiration date is not
+	functional yet!
+				</TD>
+			     </TR>
+			      <TR>
+		                <TD COLSPAN=2>
+				<TABLE BORDER=0 CELLSPACING='4'
+				CELLPADDING='0' WIDTH=100%>
+				<TR> 
+				     <TD>
+				      |	1 day |
+				     </TD>
+				     <TD>
+					1 weeks |
+				     </TD>
+				     <TD>
+				        2 weeks |
+				     </TD>
+				     <TD>
+					1 months |
+				     </TD>
+				     <TD>
+				        3 months |
+				     </TD>
+				     <TD>
+					6 months |
+				     </TD>
+				     <TD>
+				        Never |
+				     </TD>
+				<TR>
+				<TD ALIGN=CENTER> 
+				   <INPUT TYPE='RADIO' NAME='exp'
+	VALUE='1day' DISABLED>
+				</TD>
+				<TD ALIGN=CENTER>
+			           <INPUT TYPE='RADIO' NAME='exp'
+	VALUE='1week' DISABLED>
+				</TD>
+				<TD ALIGN=CENTER>
+			           <INPUT TYPE='RADIO' NAME='exp'
+	VALUE='2week' DISABLED>
+                                </TD>
+				<TD ALIGN=CENTER>
+			           <INPUT TYPE='RADIO' NAME='exp'
+	VALUE='1month' DISABLED>
+                                </TD>			
+				<TD ALIGN=CENTER>
+			           <INPUT TYPE='RADIO' NAME='exp'
+	VALUE='3month' DISABLED>
+                                </TD>
+				<TD ALIGN=CENTER>
+			           <INPUT TYPE='RADIO' NAME='exp'
+	VALUE='6month' DISABLED>
+                                </TD>
+				<TD ALIGN=CENTER>
+			           <INPUT TYPE='RADIO' NAME='exp'
+ VALUE='never' Checked DISABLED>
+                                </TD>
+				</TABLE>
+				</TD>
+			      </TR>
+			      <TR>
+			        <TD>
+				   Active:
+				</TD>
+				<TD>
+                                   Yes 
+				   <INPUT TYPE='RADIO'
+				   NAME='Active' VALUE='true' CHECKED>
+                                   No 
+				   <INPUT TYPE='RADIO'
+				   NAME='Active' VALUE='false'>
+				   Webform:
+				   <INPUT TYPE='RADIO'
+				   NAME='Active' VALUE='webform'>
+				</TD>
+			      </TR>
+			      <TR>
+			        <TD>
+				   Logging:
+				</TD>
+			        <TD>
+                                   Stats Only 
+				   <INPUT TYPE='RADIO'
+				   NAME='Logging' VALUE='stats' CHECKED>
+                                   Headers 
+				   <INPUT TYPE='RADIO'
+				   NAME='Logging' VALUE='headers'>
+                                   Entire Message
+				   <INPUT TYPE='RADIO'
+				   NAME='Logging' VALUE='spool'>
+				</TD>
+			      </TR>
+			      <TR>
+				<TD>
+				   Description:
+				</TD>
+				<TD>
+				   <INPUT TYPE='TEXT' NAME='Desc'
+SIZE='50' MAXLENGTH='50'>
+				</TD>			     
+			      </TR>
+			     <TR>
+			        <TD COLSPAN=2 ALIGN=CENTER>
+				    <INPUT TYPE='SUBMIT' VALUE='Add Email'>
+				</TD>
+			      </TR>
+                            </FORM>
+                       </TABLE>				
+	       </TD></TR>
+	</TABLE>
+	</TD></TR></TABLE>
