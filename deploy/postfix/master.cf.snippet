@@ -1,0 +1,6 @@
+# SpamDam delivery agent. Runs as the unprivileged "spamdam" user, with no shell.
+#   ${recipient}  the disposable address
+#   ${sender}     the envelope sender ('' for bounces, via null_sender=)
+spamdam   unix  -       n       n       -       10      pipe
+  flags=Ru user=spamdam null_sender=
+  argv=/opt/spamdam/bin/spamdam-filter ${recipient} ${sender}

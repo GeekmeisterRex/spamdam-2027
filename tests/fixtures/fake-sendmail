@@ -1,0 +1,8 @@
+#!/bin/sh
+# Records each invocation instead of sending mail. Output dir from $FAKE_SENDMAIL_DIR,
+# or the directory named in the first line of fake-sendmail.dir next to this script.
+dir="${FAKE_SENDMAIL_DIR:-$(cat "$(dirname "$0")/fake-sendmail.dir" 2>/dev/null)}"
+n=$(date +%s%N)
+printf '%s\n' "$@" > "$dir/$n.args"
+cat > "$dir/$n.eml"
+exit "${FAKE_SENDMAIL_EXIT:-0}"

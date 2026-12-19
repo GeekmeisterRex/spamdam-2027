@@ -1,0 +1,2 @@
+# postmap /etc/postfix/spamdam/transport
+spamdam.example.com    spamdam:

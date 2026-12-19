@@ -1,0 +1,41 @@
+#!/usr/bin/env php
+<?php
+// Postfix pipe(8) delivery agent. See deploy/postfix/master.cf.
+//   spamdam-filter <recipient> [<envelope sender>] < message
+declare(strict_types=1);
+
+use SpamDam\Mail\Filter;
+
+const EX_USAGE = 64;
+const EX_TEMPFAIL = 75;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+if ($argc < 2 || $argc > 3) {
+    fwrite(STDERR, "usage: spamdam-filter <recipient> [<sender>] < message\n");
+    exit(EX_USAGE);
+}
+
+try {
+    $config = SpamDam\Config::load();
+    $db = SpamDam\Database::connect($config);
+    $max = 30 * 1024 * 1024;
+    $raw = stream_get_contents(STDIN, $max);
+    $filter = new Filter(
+        $config,
+        new SpamDam\Repo\AddressRepo($db),
+        new SpamDam\Repo\DeliveryRepo($db),
+        new SpamDam\Repo\FlareRepo($db),
+        new SpamDam\Mail\Sendmail((string) $config->get('mail.sendmail_path', '/usr/sbin/sendmail')),
+    );
+    $code = $filter->handle($argv[1], $argv[2] ?? '', (string) $raw);
+    if ($code === Filter::EX_NOUSER) {
+        // Postfix shows this text in the bounce.
+        fwrite(STDOUT, "5.1.1 Unknown SpamDam address\n");
+    }
+    exit($code);
+} catch (Throwable $e) {
+    // Database down or similar: ask Postfix to retry later rather than lose mail.
+    fwrite(STDERR, 'spamdam-filter: ' . $e->getMessage() . "\n");
+    exit(EX_TEMPFAIL);
+}

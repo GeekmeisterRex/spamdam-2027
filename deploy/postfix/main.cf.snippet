@@ -1,0 +1,19 @@
+# --- SpamDam -------------------------------------------------------------
+# Mail for the disposable domain is "relayed" to the spamdam pipe transport.
+# Postfix rejects unknown addresses during SMTP, so nothing is accepted and
+# bounced later (no backscatter), and there is no aliases file to rebuild.
+relay_domains = spamdam.example.com
+transport_maps = hash:/etc/postfix/spamdam/transport
+relay_recipient_maps = proxy:mysql:/etc/postfix/spamdam/recipients.cf
+
+# The system addresses (From: of flare replies, envelope sender of forwards).
+virtual_alias_maps = hash:/etc/postfix/spamdam/virtual
+
+# Hand the filter one recipient at a time.
+spamdam_destination_recipient_limit = 1
+
+smtpd_recipient_restrictions =
+    permit_mynetworks,
+    reject_unauth_destination,
+    reject_unlisted_recipient
+# ------------------------------------------------------------------------

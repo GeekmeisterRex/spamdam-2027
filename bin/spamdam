@@ -1,0 +1,103 @@
+#!/usr/bin/env php
+<?php
+// SpamDam command line tools. Run `bin/spamdam help`.
+declare(strict_types=1);
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+use SpamDam\Config;
+use SpamDam\Database;
+use SpamDam\Legacy\Migrator;
+use SpamDam\Repo\DeliveryRepo;
+use SpamDam\Repo\FlareRepo;
+use SpamDam\Repo\UserRepo;
+use SpamDam\Web\Auth;
+
+$cmd = $argv[1] ?? 'help';
+$opts = [];
+foreach (array_slice($argv, 2) as $arg) {
+    if (!preg_match('/^--([a-z-]+)=(.*)$/s', $arg, $m)) {
+        fwrite(STDERR, "spamdam: options look like --name=value, got '$arg'\n");
+        exit(64);
+    }
+    $opts[$m[1]] = $m[2];
+}
+
+function prompt_hidden(string $label): string
+{
+    fwrite(STDERR, $label);
+    if (posix_isatty(STDIN)) {
+        shell_exec('stty -echo');
+        $v = fgets(STDIN);
+        shell_exec('stty echo');
+        fwrite(STDERR, "\n");
+    } else {
+        $v = fgets(STDIN);
+    }
+    return rtrim((string) $v, "\r\n");
+}
+
+try {
+    switch ($cmd) {
+        case 'create-admin':
+            $config = Config::load();
+            $users = new UserRepo(Database::connect($config));
+            foreach (['username', 'email'] as $k) {
+                if (empty($opts[$k])) {
+                    throw new RuntimeException("--$k is required");
+                }
+            }
+            $domain = $opts['domain'] ?? ($config->domains()[0] ?? '');
+            $pw = prompt_hidden('Password (10+ characters): ');
+            if (mb_strlen($pw) < 10) {
+                throw new RuntimeException('Password too short');
+            }
+            $id = $users->create([
+                'username' => strtolower($opts['username']), 'email' => $opts['email'],
+                'prefix' => $opts['prefix'] ?? 'disp', 'domain' => strtolower($domain), 'is_admin' => true,
+            ], $pw);
+            echo "Created admin user #$id\n";
+            break;
+
+        case 'migrate-legacy':
+            $config = Config::load();
+            if (empty($opts['legacy-dsn'])) {
+                throw new RuntimeException('--legacy-dsn is required, e.g. mysql:host=localhost;dbname=spamdam_old');
+            }
+            $old = new PDO($opts['legacy-dsn'], $opts['legacy-user'] ?? null, $opts['legacy-password'] ?? null,
+                [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+            $report = (new Migrator($old, Database::connect($config)))->run();
+            foreach ($report as $line) {
+                echo $line, "\n";
+            }
+            break;
+
+        case 'maintenance':
+            $config = Config::load();
+            $db = Database::connect($config);
+            $n = (new DeliveryRepo($db))->purge(
+                (int) $config->get('retention.delivery_log_days', 90),
+                (int) $config->get('retention.raw_message_days', 14)
+            );
+            (new FlareRepo($db))->purge();
+            (new Auth($db, new UserRepo($db)))->purge();
+            $db->exec('DELETE FROM password_resets WHERE expires_at < UTC_TIMESTAMP() - INTERVAL 1 DAY');
+            echo "Removed $n old log entries\n";
+            break;
+
+        default:
+            echo <<<TXT
+            Usage: bin/spamdam <command> [options]
+
+              create-admin   --username=NAME --email=FORWARD_TO [--domain=D] [--prefix=disp]
+                             Create an administrator. Prompts for the password.
+              migrate-legacy --legacy-dsn=DSN [--legacy-user=U] [--legacy-password=P]
+                             Copy users, addresses and stats from a SpamDam 0.03 database.
+              maintenance    Trim old logs, flare links and login attempts. Run daily from cron.
+
+            TXT;
+    }
+} catch (Throwable $e) {
+    fwrite(STDERR, 'spamdam: ' . $e->getMessage() . "\n");
+    exit(1);
+}

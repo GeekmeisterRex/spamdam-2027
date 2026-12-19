@@ -1,0 +1,145 @@
+<?php
+declare(strict_types=1);
+
+namespace SpamDam\Mail;
+
+/**
+ * Minimal RFC 5322 message wrapper. It never re-encodes the original body:
+ * a footer is added by wrapping the original content in multipart/mixed,
+ * which works the same for plain, HTML, multipart and base64 messages.
+ */
+final class Message
+{
+    /** @var list<string> raw header fields, each possibly folded over several lines */
+    private array $headers;
+    private string $body;
+
+    private function __construct(array $headers, string $body)
+    {
+        $this->headers = $headers;
+        $this->body = $body;
+    }
+
+    public static function parse(string $raw): self
+    {
+        $raw = str_replace("\r\n", "\n", $raw);
+        // Drop an mbox "From " separator line if Postfix passed one.
+        if (str_starts_with($raw, 'From ')) {
+            $nl = strpos($raw, "\n");
+            $raw = $nl === false ? '' : substr($raw, $nl + 1);
+        }
+        $split = strpos($raw, "\n\n");
+        if ($split === false) {
+            $head = rtrim($raw, "\n");
+            $body = '';
+        } else {
+            $head = substr($raw, 0, $split);
+            $body = substr($raw, $split + 2);
+        }
+        $headers = $head === '' ? [] : preg_split('/\n(?![ \t])/', $head);
+        return new self(array_values(array_filter($headers, fn ($h) => $h !== '')), $body);
+    }
+
+    /** First value of a header, unfolded, or null. */
+    public function header(string $name): ?string
+    {
+        foreach ($this->headers as $h) {
+            $colon = strpos($h, ':');
+            if ($colon !== false && strcasecmp(substr($h, 0, $colon), $name) === 0) {
+                return trim(preg_replace('/\n[ \t]+/', ' ', substr($h, $colon + 1)));
+            }
+        }
+        return null;
+    }
+
+    public function headerBlock(): string
+    {
+        return implode("\n", $this->headers);
+    }
+
+    public function body(): string
+    {
+        return $this->body;
+    }
+
+    public function withHeader(string $name, string $value): self
+    {
+        $clone = clone $this;
+        $clone->headers[] = $name . ': ' . $value;
+        return $clone;
+    }
+
+    public function withSubjectPrefix(string $prefix): self
+    {
+        $clone = clone $this;
+        foreach ($clone->headers as $i => $h) {
+            if (preg_match('/^Subject:[ \t]?(.*)$/si', $h, $m)) {
+                if (!str_contains($m[1], $prefix)) {
+                    $clone->headers[$i] = 'Subject: ' . $prefix . ' ' . $m[1];
+                }
+                return $clone;
+            }
+        }
+        $clone->headers[] = 'Subject: ' . $prefix;
+        return $clone;
+    }
+
+    /** Append a text/plain part after the original content. */
+    public function withFooter(string $text): self
+    {
+        $contentHeaders = [];
+        $other = [];
+        foreach ($this->headers as $h) {
+            if (preg_match('/^(Content-[A-Za-z-]+|MIME-Version):/i', $h)) {
+                if (stripos($h, 'MIME-Version:') !== 0) {
+                    $contentHeaders[] = $h;
+                }
+            } else {
+                $other[] = $h;
+            }
+        }
+        if (!$contentHeaders) {
+            $contentHeaders[] = 'Content-Type: text/plain; charset=us-ascii';
+        }
+
+        $boundary = '=_spamdam_' . bin2hex(random_bytes(12));
+        $other[] = 'MIME-Version: 1.0';
+        $other[] = "Content-Type: multipart/mixed;\n boundary=\"$boundary\"";
+
+        $footer = quoted_printable_encode(str_replace("\n", "\r\n", $text));
+        $footer = str_replace("\r\n", "\n", $footer);
+
+        $body = "This is a multi-part message in MIME format.\n"
+            . "--$boundary\n"
+            . implode("\n", $contentHeaders) . "\n\n"
+            . rtrim($this->body, "\n") . "\n"
+            . "--$boundary\n"
+            . "Content-Type: text/plain; charset=utf-8\n"
+            . "Content-Transfer-Encoding: quoted-printable\n"
+            . "Content-Disposition: inline\n\n"
+            . $footer . "\n"
+            . "--$boundary--\n";
+
+        return new self($other, $body);
+    }
+
+    public function toString(): string
+    {
+        return implode("\n", $this->headers) . "\n\n" . $this->body;
+    }
+
+    /** Envelope-style address from a From/Reply-To value, e.g. "Joe <joe@x>" -> joe@x. */
+    public static function extractAddress(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        if (preg_match('/<([^<>\s]+@[^<>\s]+)>/', $value, $m)) {
+            return $m[1];
+        }
+        if (preg_match('/([^\s<>",;:]+@[^\s<>",;:]+)/', $value, $m)) {
+            return $m[1];
+        }
+        return null;
+    }
+}

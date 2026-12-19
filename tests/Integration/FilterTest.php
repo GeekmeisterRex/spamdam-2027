@@ -1,0 +1,160 @@
+<?php
+declare(strict_types=1);
+
+namespace SpamDam\Tests\Integration;
+
+use SpamDam\Mail\Filter;
+use SpamDam\Mail\Sendmail;
+use SpamDam\Repo\AddressRepo;
+use SpamDam\Repo\DeliveryRepo;
+use SpamDam\Repo\FlareRepo;
+
+final class FilterTest extends DbTestCase
+{
+    private function filter(): Filter
+    {
+        $c = $this->config();
+        return new Filter($c, new AddressRepo(self::$pdo), new DeliveryRepo(self::$pdo), new FlareRepo(self::$pdo),
+            new Sendmail((string) $c->get('mail.sendmail_path')));
+    }
+
+    private function msg(array $extra = []): string
+    {
+        $h = array_merge(['From' => 'Shop <news@shop.example>', 'To' => 'disp1000@dam.test', 'Subject' => 'Deals', 'Message-ID' => '<abc@shop.example>'], $extra);
+        $out = '';
+        foreach ($h as $k => $v) {
+            $out .= "$k: $v\n";
+        }
+        return $out . "\nBuy now\n";
+    }
+
+    public function testForwardsActiveAddressToOwner(): void
+    {
+        $uid = $this->makeUser('jay');
+        $aid = $this->makeAddress($uid, 'disp1000@dam.test');
+        $f = $this->filter();
+
+        $this->assertSame(0, $f->handle('Disp1000@dam.test', 'news@shop.example', $this->msg()));
+        $this->assertSame('forwarded', $f->lastDisposition);
+
+        $sent = $this->sentMail();
+        $this->assertCount(1, $sent);
+        $this->assertSame(['-i', '-f', 'bounces@dam.test', '--', 'jay@real.example'], $sent[0]['args']);
+        $this->assertStringContainsString('Subject: [SD:disp1000@dam] Deals', $sent[0]['body']);
+        $this->assertStringContainsString('X-SpamDam-Address: disp1000@dam.test', $sent[0]['body']);
+        $this->assertStringContainsString("https://dam.test/addresses/$aid/edit", quoted_printable_decode($sent[0]['body']));
+        $this->assertStringContainsString("Buy now\n", $sent[0]['body']);
+
+        $f->handle('disp1000@dam.test', 'news@shop.example', $this->msg());
+        $this->assertSame(2, (int) self::$pdo->query("SELECT hits FROM daily_stats WHERE address_id = $aid")->fetchColumn());
+        $this->assertSame(2, (int) self::$pdo->query('SELECT COUNT(*) FROM deliveries')->fetchColumn());
+    }
+
+    public function testUnknownAddressBounces(): void
+    {
+        $this->assertSame(Filter::EX_NOUSER, $this->filter()->handle('nobody@dam.test', 'x@y.z', $this->msg()));
+        $this->assertSame([], $this->sentMail());
+    }
+
+    public function testSendmailFailureIsTemporary(): void
+    {
+        $this->makeAddress($this->makeUser('jay'), 'disp1000@dam.test');
+        putenv('FAKE_SENDMAIL_EXIT=75');
+        $this->assertSame(Filter::EX_TEMPFAIL, $this->filter()->handle('disp1000@dam.test', 'x@y.z', $this->msg()));
+    }
+
+    public function testDisabledAndExpiredAddressesDropMail(): void
+    {
+        $uid = $this->makeUser('jay');
+        $this->makeAddress($uid, 'off@dam.test', 'disabled');
+        $this->makeAddress($uid, 'old@dam.test', 'active', 'stats', '2020-01-01');
+        $f = $this->filter();
+
+        $this->assertSame(0, $f->handle('off@dam.test', 'x@y.z', $this->msg()));
+        $this->assertSame('discarded', $f->lastDisposition);
+        $this->assertSame(0, $f->handle('old@dam.test', 'x@y.z', $this->msg()));
+        $this->assertSame('discarded-expired', $f->lastDisposition);
+        $this->assertSame([], $this->sentMail());
+    }
+
+    public function testWebformRepliesOnceWithWorkingFlareLink(): void
+    {
+        $aid = $this->makeAddress($this->makeUser('jay'), 'closed@dam.test', 'webform');
+        $f = $this->filter();
+
+        $this->assertSame(0, $f->handle('closed@dam.test', 'friend@pal.example', $this->msg()));
+        $this->assertSame('flare-offered', $f->lastDisposition);
+        $sent = $this->sentMail();
+        $this->assertCount(1, $sent);
+        $this->assertSame(['-i', '-f', '<>', '--', 'friend@pal.example'], $sent[0]['args']);
+        $this->assertStringContainsString('Auto-Submitted: auto-replied', $sent[0]['body']);
+        $this->assertStringContainsString('In-Reply-To: <abc@shop.example>', $sent[0]['body']);
+        $this->assertMatchesRegularExpression('#https://dam\.test/flare\?t=([A-Za-z0-9_-]{43})#', quoted_printable_decode($sent[0]['body']));
+
+        preg_match('#flare\?t=([A-Za-z0-9_-]+)#', quoted_printable_decode($sent[0]['body']), $m);
+        $row = (new FlareRepo(self::$pdo))->findUsable($m[1], 2);
+        $this->assertNotNull($row);
+        $this->assertSame($aid, (int) $row['address_id']);
+
+        // Second message from the same sender: no second reply.
+        $f->handle('closed@dam.test', 'Friend@pal.example', $this->msg());
+        $this->assertSame('discarded-repeat', $f->lastDisposition);
+        $this->assertCount(1, $this->sentMail());
+    }
+
+    public function testWebformNeverRepliesToAutomatedOrForgedSenders(): void
+    {
+        $this->makeAddress($this->makeUser('jay'), 'closed@dam.test', 'webform');
+        $f = $this->filter();
+
+        $f->handle('closed@dam.test', '', $this->msg());
+        $this->assertSame('discarded-nosender', $f->lastDisposition);
+        $f->handle('closed@dam.test', 'list@lists.example', $this->msg(['List-Id' => '<x.lists.example>']));
+        $this->assertSame('discarded-automated', $f->lastDisposition);
+        $f->handle('closed@dam.test', 'bot@x.example', $this->msg(['Auto-Submitted' => 'auto-generated']));
+        $this->assertSame('discarded-automated', $f->lastDisposition);
+
+        // The 2002 code passed this straight to a shell.
+        $f->handle('closed@dam.test', "x'; touch /tmp/pwned; echo '@evil.example", $this->msg(['From' => "x'; touch /tmp/pwned; echo '"]));
+        $this->assertSame('discarded-nosender', $f->lastDisposition);
+        $this->assertSame([], $this->sentMail());
+    }
+
+    public function testLoggingLevels(): void
+    {
+        $uid = $this->makeUser('jay');
+        $this->makeAddress($uid, 'none@dam.test', 'disabled', 'none');
+        $this->makeAddress($uid, 'hdr@dam.test', 'disabled', 'headers');
+        $this->makeAddress($uid, 'spool@dam.test', 'disabled', 'spool');
+        $f = $this->filter();
+        foreach (['none', 'hdr', 'spool'] as $a) {
+            $f->handle("$a@dam.test", 'x@y.z', $this->msg());
+        }
+        $rows = self::$pdo->query('SELECT a.address, d.headers IS NOT NULL h, d.raw_message IS NOT NULL r, d.subject
+            FROM deliveries d JOIN addresses a ON a.id = d.address_id ORDER BY a.address')->fetchAll();
+        $this->assertCount(2, $rows);
+        $this->assertSame(['hdr@dam.test', 1, 0, 'Deals'], [$rows[0]['address'], (int) $rows[0]['h'], (int) $rows[0]['r'], $rows[0]['subject']]);
+        $this->assertSame(['spool@dam.test', 1, 1], [$rows[1]['address'], (int) $rows[1]['h'], (int) $rows[1]['r']]);
+    }
+
+    public function testFilterScriptExitCodes(): void
+    {
+        $this->makeAddress($this->makeUser('jay'), 'disp1000@dam.test');
+        $cfg = $this->mailDir . '/config.php';
+        file_put_contents($cfg, '<?php return ' . var_export($this->configArray(), true) . ';');
+        $bin = dirname(__DIR__, 2) . '/bin/spamdam-filter';
+        $run = function (string $rcpt) use ($bin, $cfg): int {
+            $p = proc_open([$bin, $rcpt, 'x@y.z'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes,
+                null, ['SPAMDAM_CONFIG' => $cfg, 'FAKE_SENDMAIL_DIR' => $this->mailDir, 'PATH' => getenv('PATH')]);
+            fwrite($pipes[0], $this->msg());
+            fclose($pipes[0]);
+            stream_get_contents($pipes[1]);
+            stream_get_contents($pipes[2]);
+            return proc_close($p);
+        };
+        $this->assertSame(0, $run('disp1000@dam.test'));
+        $this->assertSame(67, $run('nope@dam.test'));
+        unlink($cfg);
+        $this->assertSame(75, $run('disp1000@dam.test'));
+    }
+}

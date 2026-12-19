@@ -1,0 +1,9 @@
+# /etc/postfix/spamdam/recipients.cf   (chmod 640, chgrp postfix)
+# The MySQL user only needs to read one column:
+#   CREATE USER 'spamdam_postfix'@'localhost' IDENTIFIED BY '...';
+#   GRANT SELECT (address) ON spamdam.addresses TO 'spamdam_postfix'@'localhost';
+hosts = unix:/run/mysqld/mysqld.sock
+user = spamdam_postfix
+password = change-me
+dbname = spamdam
+query = SELECT 'OK' FROM addresses WHERE address = '%s'
