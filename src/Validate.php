@@ -50,14 +50,16 @@ final class Validate
     ];
 
     /**
-     * True if the local part (or its base before a "+" extension) is reserved.
-     * Checking the base too stops "postmaster+x" from being claimed, since
-     * Postfix would deliver it as "postmaster" when recipient_delimiter is "+".
+     * True if the local part, or its base before an extension, is reserved.
+     * $delimiters is Postfix's recipient_delimiter (mail.recipient_delimiter):
+     * every character in it starts an extension, as in Postfix. "+" is always
+     * checked too. So "postmaster+x", or "postmaster-x" when "-" is a
+     * delimiter, can't be claimed.
      */
-    public static function isReservedLocalPart(string $local): bool
+    public static function isReservedLocalPart(string $local, string $delimiters = '+'): bool
     {
         $local = strtolower(trim($local));
-        $base = explode('+', $local, 2)[0];
+        $base = substr($local, 0, strcspn($local, '+' . $delimiters));
         return in_array($local, self::RESERVED_LOCAL_PARTS, true) || in_array($base, self::RESERVED_LOCAL_PARTS, true);
     }
 

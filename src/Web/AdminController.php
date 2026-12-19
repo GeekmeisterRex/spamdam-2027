@@ -60,7 +60,7 @@ final class AdminController extends Controller
     public function update(int $id): Response
     {
         $me = $this->requireAdmin();
-        $this->app->users->find($id) ?? throw new HttpError(404, 'User not found.');
+        $before = $this->app->users->find($id) ?? throw new HttpError(404, 'User not found.');
         [$data, $errors] = $this->validate($id);
         // Stops the last admin from locking everyone out of the admin pages.
         if ($id === (int) $me['id'] && !$data['is_admin']) {
@@ -93,6 +93,13 @@ final class AdminController extends Controller
                 $this->app->sendSecurityNotice($target, (string) $target['email'], 'Your SpamDam password was changed',
                     'An administrator (' . $me['username'] . ') just set a new password for your SpamDam account.');
             }
+        }
+        // Tell the old address, which no longer gets the user's mail, as the
+        // user's own confirmed change does.
+        if (strcasecmp((string) $before['email'], (string) $data['email']) !== 0) {
+            $this->app->sendSecurityNotice($before, (string) $before['email'], 'Your SpamDam forwarding address changed',
+                'An administrator (' . $me['username'] . ') changed your SpamDam forwarding address. Mail to your '
+                . 'SpamDam addresses now goes to ' . $data['email'] . ' instead of this address.');
         }
         return $this->redirect('/admin/users', 'Updated ' . $data['username'] . '.');
     }

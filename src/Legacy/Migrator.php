@@ -17,8 +17,11 @@ use SpamDam\Web\Auth;
  */
 final class Migrator
 {
-    /** @param list<string> $domains configured SpamDam domains; empty skips domain checks */
-    public function __construct(private PDO $old, private PDO $new, private array $domains = [])
+    /**
+     * @param list<string> $domains configured SpamDam domains; empty skips domain checks
+     * @param string $delimiter mail.recipient_delimiter, for the reserved-name check
+     */
+    public function __construct(private PDO $old, private PDO $new, private array $domains = [], private string $delimiter = '+')
     {
         $this->domains = array_values(array_map('strtolower', $domains));
     }
@@ -114,7 +117,7 @@ final class Migrator
                 $domain = $at === false ? '' : substr($address, $at + 1);
                 $why = match (true) {
                     $local === null => 'not a valid address',
-                    Validate::isReservedLocalPart($local) => 'reserved name',
+                    Validate::isReservedLocalPart($local, $this->delimiter) => 'reserved name',
                     $this->domains && !in_array($domain, $this->domains, true) => "domain $domain isn't configured",
                     isset($seenAddr[$address]) => 'already exists',
                     default => null,

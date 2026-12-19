@@ -408,6 +408,23 @@ final class WebTest extends DbTestCase
         $this->assertStringContainsString('An administrator (root)', quoted_printable_decode($sent[0]['body']));
     }
 
+    public function testAdminForwardingChangeNotifiesOldAddress(): void
+    {
+        $this->makeUser('root', true);
+        $uid = $this->makeUser('jay');
+        $this->login('root');
+        $r = $this->req('POST', "/admin/users/$uid", ['username' => 'jay', 'email' => 'jay-new@real.example', 'first_name' => '',
+            'last_name' => '', 'prefix' => 'disp', 'domain' => 'dam.test']);
+        $this->assertSame(303, $r['status']);
+        $this->assertSame('jay-new@real.example', self::$pdo->query("SELECT email FROM users WHERE id = $uid")->fetchColumn());
+        $sent = $this->sentMail();
+        $this->assertCount(1, $sent);
+        $this->assertSame('jay@real.example', end($sent[0]['args']));
+        $body = quoted_printable_decode($sent[0]['body']);
+        $this->assertStringContainsString('An administrator (root) changed your SpamDam forwarding address', $body);
+        $this->assertStringContainsString('jay-new@real.example', $body);
+    }
+
     public function testPhpVersionIsNotAnnounced(): void
     {
         $r = $this->req('GET', '/login');

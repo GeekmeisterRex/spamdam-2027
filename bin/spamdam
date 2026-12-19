@@ -80,7 +80,8 @@ try {
             }
             $old = new PDO($opts['legacy-dsn'], $opts['legacy-user'] ?? null, $opts['legacy-password'] ?? null,
                 [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
-            $report = (new Migrator($old, Database::connect($config), $config->domains()))->run();
+            $report = (new Migrator($old, Database::connect($config), $config->domains(),
+                (string) $config->get('mail.recipient_delimiter', '+')))->run();
             foreach ($report as $line) {
                 echo $line, "\n";
             }
