@@ -58,6 +58,13 @@ final class ValidateTest extends TestCase
         foreach (['disp1000', 'admins', 'my.admin', 'shop+admin'] as $l) {
             $this->assertFalse(Validate::isReservedLocalPart($l), $l);
         }
+        // Other recipient_delimiter characters, one or several, as Postfix allows.
+        $this->assertFalse(Validate::isReservedLocalPart('postmaster-x'));
+        $this->assertTrue(Validate::isReservedLocalPart('postmaster-x', '-'));
+        $this->assertTrue(Validate::isReservedLocalPart('abuse_y', '-_'));
+        $this->assertTrue(Validate::isReservedLocalPart('admin+z', '-'));
+        $this->assertTrue(Validate::isReservedLocalPart('admin+z', ''));
+        $this->assertFalse(Validate::isReservedLocalPart('my-admin', '-'));
     }
 
     public function testForwardingProblem(): void

@@ -80,7 +80,8 @@ try {
             }
             $old = new PDO($opts['legacy-dsn'], $opts['legacy-user'] ?? null, $opts['legacy-password'] ?? null,
                 [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
-            $report = (new Migrator($old, Database::connect($config), $config->domains()))->run();
+            $report = (new Migrator($old, Database::connect($config), $config->domains(),
+                (string) $config->get('mail.recipient_delimiter', '+')))->run();
             foreach ($report as $line) {
                 echo $line, "\n";
             }
@@ -115,7 +116,8 @@ try {
                              Create an administrator. Prompts for the password.
               migrate-legacy --legacy-dsn=DSN [--legacy-user=U] [--legacy-password=P]
                              Copy users, addresses and stats from a SpamDam 0.03 database.
-              maintenance    Trim old logs, flare links and login attempts. Run daily from cron.
+              maintenance    Trim old logs and stored messages, expired flare, reset and
+                             email-confirmation links, and login attempts. Run daily from cron.
 
             TXT;
     }

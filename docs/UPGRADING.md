@@ -27,8 +27,9 @@ exploitable security holes.
 
 `migrate-legacy` lists every skipped row at the end of its report, so you can fix them by hand:
 
-- users with an invalid forwarding address, one on a SpamDam domain, or a username or email already taken (including by users you created before migrating);
-- addresses that aren't valid, use a reserved name such as `admin@` or `postmaster@`, are on a domain not in `domains`, or already exist.
+- users with a missing or over-long (more than 64 characters) username, an invalid forwarding address, one on a SpamDam domain, or a username or email already taken (including by users you created before migrating);
+- addresses that aren't valid, use a reserved name such as `admin@` or `postmaster@`, are on a domain not in `domains`, or already exist;
+- addresses (and their stats) whose owner was skipped or no longer exists. These are only counted in the report (`N skipped, owner missing`), not listed one by one, so fix the owner and run the import again on an empty database if you need them.
 
 Users whose domain isn't in `domains` are moved to the first configured domain.
 

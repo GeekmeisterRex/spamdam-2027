@@ -14,7 +14,7 @@
 2. Postfix asks MySQL (`relay_recipient_maps`, read-only user) whether the address exists. If not, it rejects the message during SMTP with `550 5.1.1`, so SpamDam never accepts mail it would have to bounce. With a `recipient_delimiter` (e.g. `+`), Postfix also accepts `disp1000+shop@` when `disp1000@` exists.
 3. `transport_maps` routes the domain to the `spamdam` pipe transport, which runs `bin/spamdam-filter <recipient> <sender>` as the `spamdam` user with the message on stdin, one recipient at a time. The `D` flag adds a `Delivered-To:` header and bounces a message that has already passed through the same address, which stops forwarding loops.
 4. The filter looks the address up (an exact match first, then the part before `mail.recipient_delimiter`), and then:
-   - **active:** adds `X-SpamDam-Address`, the `[SD:…]` subject tag and the footer part, and re-sends it to the owner's real address through `/usr/sbin/sendmail`, with `mail.bounce_address` as envelope sender.
+   - **active:** removes any `X-SpamDam-*` headers the message arrived with, adds `X-SpamDam-Address` (and `X-SpamDam-Original-Sender` with the envelope sender, when there is one), the `[SD:…]` subject tag and the footer part, and re-sends it to the owner's real address through `/usr/sbin/sendmail`, with `mail.bounce_address` as envelope sender.
    - **webform:** if the sender qualifies, sends one "address closed" reply with a flare link. Otherwise the message is dropped.
    - **disabled, or past its expiry date:** drops the message.
 5. It counts the hit, writes a log row at the address's logging level and exits with a code Postfix understands. Once a message has been forwarded or answered, a failure while counting or logging is written to the error log but never turns into a retry, so the owner can't get the same message twice.
@@ -22,6 +22,7 @@
 | Exit | Meaning | Postfix does |
 |---|---|---|
 | 0 | Handled (forwarded, replied or dropped) | Removes it from the queue |
+| 64 | Wrong arguments (the `master.cf` entry doesn't match `deploy/postfix/master.cf.snippet`) | Bounces it |
 | 65 | Message is bigger than `mail.max_message_bytes` (`5.3.4`). Keep Postfix's `message_size_limit` lower so this never happens | Bounces it |
 | 67 | Address no longer exists (deleted between lookup and delivery) | Bounces it |
 | 75 | Temporary problem before the message was handled (database down, sendmail failed, bad config) | Keeps it queued and retries |
@@ -53,9 +54,9 @@ is sent **from SpamDam's own address** with the visitor's address in
 - **Brute force:** 5 failed logins per account (20 per IP) in 15 minutes locks further attempts for that window. Password-reset requests are throttled the same way. The flip side: anyone who knows a username can keep that account locked out by failing on purpose, and behind a proxy without `mod_remoteip` every visitor shares one IP, so 20 failures lock everyone out. Lower `login_max_attempts` or shorten the window to taste, and enable `mod_remoteip` behind a proxy.
 - **Password changes end sessions:** a password reset, a password change on the account page, or an admin setting a password logs that user out everywhere else, and cancels the user's open reset links and any pending forwarding-address change. So someone who knew the old password can't finish redirecting the mail after the owner resets it.
 - **Forwarding address changes** made by users need a confirmation link sent to the new address, and can never point at a SpamDam domain (no mail loops). The pipe transport's `D` flag stops any loop that slips through.
-- **Security notices:** the user's current address gets an email when their password is changed or reset (also by an admin), when a new forwarding address is requested, and when it is confirmed. Each notice says how to reset the password if the change wasn't theirs.
+- **Security notices:** the user's current address gets an email when their password is changed or reset (also by an admin), when a new forwarding address is requested, when it is confirmed, and when an admin changes it. Each notice says how to reset the password if the change wasn't theirs.
 - **Forged headers:** `X-SpamDam-*` headers that arrive with a message are removed before forwarding, so the `X-SpamDam-Address` the owner sees, and can filter on, is always SpamDam's own.
-- **Reserved names:** nobody can create `admin@`, `postmaster@`, `hostmaster@`, `webmaster@`, `abuse@` and similar role addresses, so a user can't receive certificate-authority domain-validation mail or mail meant for the operator.
+- **Reserved names:** nobody can create `admin@`, `postmaster@`, `hostmaster@`, `webmaster@`, `abuse@` and similar role addresses, or extensions of them such as `postmaster+x@` (or `postmaster-x@` when `-` is in `mail.recipient_delimiter`), so a user can't receive certificate-authority domain-validation mail or mail meant for the operator.
 - **Password reset:** the response never reveals whether an address has an account; links are single-use and expire after one hour. Login timing doesn't reveal accounts either: unknown users are checked against a dummy hash at the same bcrypt cost as real ones.
 - **Old passwords:** MD5 hashes imported from 0.03 are stored wrapped in bcrypt and replaced by a normal hash at each user's next login.
 - **Authorization:** every address, log and log-entry query includes the logged-in user's id; admin pages check `is_admin`. Admins can't delete themselves or remove their own admin rights.
@@ -97,7 +98,7 @@ mysqldump --single-transaction --routines spamdam | gzip > /var/backups/spamdam-
 ## Known limitations
 
 - No two-factor authentication yet.
-- No self-service sign-up; admins create users. Forwarding addresses set by an admin aren't confirmed by email; ones users change themselves are.
+- No self-service sign-up; admins create users. Forwarding addresses set by an admin aren't confirmed by email (the old address is still told about the change); ones users change themselves are.
 - Role names such as `admin`, `postmaster`, `info` and `support` are reserved for everyone, admins included. The list is `Validate::RESERVED_LOCAL_PARTS` in `src/Validate.php`.
 - One shared number sequence for generated addresses, and opening the **New address** page uses up a number even if you cancel (as 0.03 did).
 - The UI is English only, and times are shown in UTC.

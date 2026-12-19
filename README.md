@@ -130,6 +130,9 @@ installs with `--no-dev` still run on 8.1+). It fails on any PHP deprecation,
 notice or warning, so running it on a new PHP release shows what needs fixing.
 
 Integration tests need a MySQL/MariaDB database they can wipe; by default
-`spamdam_test` with user `spamdam_test`/`test` (see `phpunit.xml.dist`). They
-use a fake sendmail (`tests/fixtures/fake-sendmail`) and PHP's built-in server.
+`spamdam_test` with user `spamdam_test`/`test` (see `phpunit.xml.dist`). Set the
+`SPAMDAM_TEST_DSN`, `SPAMDAM_TEST_USER` and `SPAMDAM_TEST_PASSWORD` environment
+variables to use another database, for example `mysql:host=127.0.0.1;...` for a
+server in a container. They use a fake sendmail (`tests/fixtures/fake-sendmail`)
+and PHP's built-in server.
 The migration tests also need `pdo_sqlite`, which stands in for the old 0.03 database.

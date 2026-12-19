@@ -146,7 +146,7 @@ final class AddressController extends Controller
         $local = Validate::localPart($data['local_part']);
         if ($local === null) {
             $errors[] = 'The name before the @ can use letters, digits, dots, dashes, underscores, + and =.';
-        } elseif (Validate::isReservedLocalPart($local)) {
+        } elseif (Validate::isReservedLocalPart($local, (string) $this->app->config->get('mail.recipient_delimiter', '+'))) {
             $errors[] = $local . ' is reserved for the server administrator. Pick another name.';
         }
         $allowed = $this->allowedDomains($user);

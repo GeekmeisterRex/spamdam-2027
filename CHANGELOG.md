@@ -10,6 +10,8 @@ The mail system changes from sendmail to Postfix, and address expiry is now enfo
 
 ### Security hardening (December 2026)
 
+- Reserved role names can't be claimed with any `mail.recipient_delimiter` extension (`postmaster-x@` when the delimiter is `-`), not only with `+`.
+- When an admin changes a user's forwarding address, the old address gets a notice, as it does when users change it themselves.
 - Changing or resetting a password now also cancels pending forwarding-address changes and open reset links. Before, someone who knew the old password could request a change to their own inbox and still confirm it after the owner reset the password.
 - Users get an email at their current address when their password is changed or reset (by them or an admin), when a new forwarding address is requested, and when it is confirmed.
 - `X-SpamDam-*` headers that arrive with a message are removed before forwarding, so senders can't fake `X-SpamDam-Address`.

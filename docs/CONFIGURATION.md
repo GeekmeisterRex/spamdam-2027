@@ -56,5 +56,5 @@ Each user has a forwarding address (their real inbox), an address **prefix**
 and a **domain**. New addresses are suggested as `<prefix><number>@<domain>`
 using one shared counter, as in 0.03. Users may change the part before the @.
 Regular users are limited to their own domain, and can't create addresses at all if it is no longer one of `domains`; admins can pick any configured domain.
-Nobody can create role names such as `admin`, `postmaster`, `hostmaster`, `webmaster` or `abuse` (the full list is `Validate::RESERVED_LOCAL_PARTS`): certificate authorities send domain-validation mail to some of them.
+Nobody can create role names such as `admin`, `postmaster`, `hostmaster`, `webmaster` or `abuse` (the full list is `Validate::RESERVED_LOCAL_PARTS`), nor those names followed by `+` or a `mail.recipient_delimiter` character and more, such as `postmaster+x`: certificate authorities send domain-validation mail to some of them.
 A user's forwarding address can't be on a SpamDam domain, and a change made on the account page takes effect only after the user opens a confirmation link sent to the new address.
