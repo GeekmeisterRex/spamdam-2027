@@ -1,0 +1,5 @@
+/vendor/
+/config/spamdam.php
+/.phpunit.result.cache
+/.phpunit.cache/
+/tests/fixtures/fake-sendmail.dir

@@ -1,0 +1,4 @@
+# postmap /etc/postfix/spamdam/virtual
+# Where SpamDam's own addresses go (bounces of forwarded mail, replies to flare mail).
+spamdam@spamdam.example.com           admin@example.net
+spamdam-bounces@spamdam.example.com   admin@example.net
