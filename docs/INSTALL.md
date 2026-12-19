@@ -7,7 +7,7 @@ Examples use:
 
 | Placeholder | Example |
 |---|---|
-| Install directory | `/opt/spamdam` |
+| Install directory | `/usr/local/spamdam` |
 | Disposable mail domain | `spamdam.example.com` |
 | Web UI host | `spamdam.example.com` |
 | Your admin mailbox | `admin@example.net` |
@@ -29,8 +29,8 @@ When the Postfix installer asks, choose **Internet Site** and give the server's 
 ## 2. Code
 
 ```sh
-git clone https://github.com/GeekmeisterRex/spamdam-2027.git /opt/spamdam
-cd /opt/spamdam
+git clone https://github.com/GeekmeisterRex/spamdam-2027.git /usr/local/spamdam
+cd /usr/local/spamdam
 composer install --no-dev --optimize-autoloader
 ```
 
@@ -39,8 +39,8 @@ composer install --no-dev --optimize-autoloader
 ```sh
 adduser --system --group --no-create-home --shell /usr/sbin/nologin spamdam
 adduser www-data spamdam        # lets PHP-FPM read the config
-chown -R root:spamdam /opt/spamdam
-chmod -R o-rwx /opt/spamdam/config
+chown -R root:spamdam /usr/local/spamdam
+chmod -R o-rwx /usr/local/spamdam/config
 ```
 
 ## 4. Database
@@ -51,7 +51,7 @@ CREATE DATABASE spamdam CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER 'spamdam'@'localhost' IDENTIFIED BY 'APP-PASSWORD';
 GRANT SELECT, INSERT, UPDATE, DELETE ON spamdam.* TO 'spamdam'@'localhost';
 SQL
-mysql spamdam < /opt/spamdam/sql/schema.sql
+mysql spamdam < /usr/local/spamdam/sql/schema.sql
 mysql <<'SQL'
 CREATE USER 'spamdam_postfix'@'localhost' IDENTIFIED BY 'POSTFIX-PASSWORD';
 GRANT SELECT (address) ON spamdam.addresses TO 'spamdam_postfix'@'localhost';
@@ -79,7 +79,7 @@ SQL
 ## 5. Configuration
 
 ```sh
-cd /opt/spamdam
+cd /usr/local/spamdam
 cp config/spamdam.example.php config/spamdam.php
 chown root:spamdam config/spamdam.php
 chmod 640 config/spamdam.php
@@ -96,7 +96,7 @@ uncomment `db_filter` and put its password there. Set
 ## 6. First administrator
 
 ```sh
-sudo -u spamdam /opt/spamdam/bin/spamdam create-admin \
+sudo -u spamdam /usr/local/spamdam/bin/spamdam create-admin \
     --username=jay --email=you@your-real-inbox.example
 ```
 
@@ -108,7 +108,7 @@ entry in `domains` and must be one of them, `--prefix` defaults to `disp`. The
 
 ```sh
 mkdir -p /etc/postfix/spamdam
-cp /opt/spamdam/deploy/postfix/{transport,virtual,recipients.cf} /etc/postfix/spamdam/
+cp /usr/local/spamdam/deploy/postfix/{transport,virtual,recipients.cf} /etc/postfix/spamdam/
 editor /etc/postfix/spamdam/transport      # one line per disposable domain
 editor /etc/postfix/spamdam/virtual        # where spamdam@ and spamdam-bounces@ go
 editor /etc/postfix/spamdam/recipients.cf  # POSTFIX-PASSWORD from step 4
@@ -161,7 +161,7 @@ in both files, in `deploy/postfix/header_checks` and in SpamDam's
 `mail.authserv_id`.
 
 ```sh
-cp /opt/spamdam/deploy/postfix/header_checks /etc/postfix/spamdam/
+cp /usr/local/spamdam/deploy/postfix/header_checks /etc/postfix/spamdam/
 editor /etc/postfix/spamdam/header_checks   # your host name
 systemctl restart opendkim opendmarc
 ```
@@ -190,7 +190,7 @@ postmap -q disp1000@spamdam.example.com proxy:mysql:/etc/postfix/spamdam/recipie
 a2dismod php8.3 mpm_prefork 2>/dev/null || true
 a2enmod mpm_event proxy proxy_fcgi setenvif ssl http2 headers rewrite reqtimeout
 a2enconf php8.3-fpm
-cp /opt/spamdam/deploy/apache/spamdam.conf /etc/apache2/sites-available/
+cp /usr/local/spamdam/deploy/apache/spamdam.conf /etc/apache2/sites-available/
 editor /etc/apache2/sites-available/spamdam.conf   # ServerName, certificate paths, FPM socket
 ```
 
@@ -221,7 +221,7 @@ curl -sI https://spamdam.example.com/login | grep -i x-powered-by   # prints not
 ## 9. Scheduled maintenance
 
 ```sh
-echo '15 3 * * * spamdam /opt/spamdam/bin/spamdam maintenance >/dev/null' > /etc/cron.d/spamdam
+echo '15 3 * * * spamdam /usr/local/spamdam/bin/spamdam maintenance >/dev/null' > /etc/cron.d/spamdam
 ```
 
 This trims old log entries and stored messages, expired flare links, password-reset and email-confirmation links, and login attempts. It also wraps any plain MD5 password hashes left from an old import in bcrypt.
